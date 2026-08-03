@@ -749,7 +749,9 @@ PYEDGE
     local FWD="$BUILD_DIR/DerivedSources/ForwardingHeaders"
     local SRC_ROOT="$SOURCE_DIR/Source"
     if [ -d "$FWD" ]; then
-        FWD_ROOT="$FWD" SRC_ROOT="$SRC_ROOT" python3 - <<'PYFWD'
+        FWD_ROOT="$FWD" SRC_ROOT="$SRC_ROOT" \
+        DERIVED_SOURCES_WEBCORE="$BUILD_DIR/DerivedSources/WebCore" \
+        python3 - <<'PYFWD'
 import os, glob, re
 fwd_root = os.environ["FWD_ROOT"]
 src_root = os.path.abspath(os.environ["SRC_ROOT"])
@@ -758,6 +760,23 @@ for dp, _, files in os.walk(src_root):
     for fn in files:
         if fn.endswith('.h'):
             real.setdefault(fn, []).append(os.path.join(dp, fn))
+# [leopard] Also walk WebCore's generated-headers dir. WebCore's binding
+# generator emits JS*.h headers (JSNode.h, JSElement.h, ...) into
+# DerivedSources/WebCore/ — these are NOT in the source tree but ARE the
+# canonical real headers for <WebCore/JSNode.h> includes. Without this,
+# best() falls back to the only source-tree match for JSNode.h — which is
+# Source/JavaScriptCore/API/tests/JSNode.h, a JSC TEST header that pulls
+# in Node.h declaring `typedef struct __Node Node;`. That ObjC Node then
+# shadows WebCore::Node in WebKitLegacy/mac/DOM/DOM.mm (which has
+# `using namespace WebCore`), producing "reference to 'Node' is
+# ambiguous" errors in kitClass(Node*). Walking DerivedSources/WebCore
+# lets the WebCore-prefixed bonus in best() pick the generated file.
+ds_wc = os.path.abspath(os.environ.get("DERIVED_SOURCES_WEBCORE", ""))
+if os.path.isdir(ds_wc):
+    for dp, _, files in os.walk(ds_wc):
+        for fn in files:
+            if fn.endswith('.h'):
+                real.setdefault(fn, []).append(os.path.join(dp, fn))
 def best(basename, fw):
     c = real.get(basename, [])
     if not c: return None
@@ -781,6 +800,26 @@ def best(basename, fw):
     def score(p):
         s = 0
         if fw_path in p: s -= 50
+        # Cross-framework territory penalty: when scoring candidates for one
+        # framework's forwarding header, penalize paths that live under a
+        # DIFFERENT framework's source path. Without this, ambiguous basenames
+        # like PopupMenu.h (WebCore/platform/PopupMenu.h vs PAL/pal/system/mac/
+        # PopupMenu.h) resolve to the wrong framework because the -50 same-fw
+        # bonus fires for both (PAL lives under /Source/WebCore/PAL/, so the
+        # WebCore bonus matches PAL paths too). The territory penalty makes
+        # the cross-framework candidate score +50 worse than the in-framework
+        # one, which combined with the -50 bonus gives a 100-point gap.
+        #
+        # Skip the penalty when the candidate is already in the current fw's
+        # own path — PAL's source lives under /Source/WebCore/PAL/ which would
+        # otherwise trigger WebCore's territory check when fw="pal".
+        if fw_path not in p:
+            for other_fw, other_path in fw_source_paths.items():
+                if other_fw == fw:
+                    continue
+                if other_path in p:
+                    s += 50
+                    break
         if fw == "WebKitLegacy" and "/Source/WebKit/" in p: s += 100
         if "/win/" in p: s += 80
         if "/mac/" in p: s -= 8
@@ -1100,9 +1139,66 @@ phase6_build() {
     # variant is a WK2 client (imports WebKit/WK*.h) and cannot build under
     # ENABLE_WEBKIT=OFF; testapi/DumpRenderTree use 10.7+ ObjC features.  None
     # are needed, so build the three framework targets explicitly.
+    #
+    # Two-stage build (WebCore first, then WebKitLegacy) so we can run a
+    # redirect-conversion step in between. WebCore's Headers.cmake lists
+    # generated binding headers (JSNode.h, JSDocument.h, etc.) as private
+    # framework headers, so CMake's WebCore_CopyPrivateHeaders CUSTOM_COMMAND
+    # stages them into ForwardingHeaders/WebCore/ as FULL-CONTENT COPIES.
+    # WebKitLegacy reaches the same files via two paths:
+    #   <WebCore/JSDocument.h> -> ForwardingHeaders/WebCore/JSDocument.h (redirect)
+    #                          -> DerivedSources/WebCore/JSDocument.h
+    #                          -> bare-quote #include "JSNode.h"
+    #                          -> DerivedSources/WebCore/JSNode.h (same dir)
+    # And then JSNode.h itself does #include "JSNodeCustom.h" which does
+    # #include <WebCore/JSNode.h> -> ForwardingHeaders/WebCore/JSNode.h (copy).
+    # Two distinct paths to the same content -> #pragma once can't dedupe
+    # -> redefinition errors in WebKitLegacy/mac/DOM/DOM.mm.
+    # Fix: after WebCore finishes, scan ForwardingHeaders/WebCore/ and convert
+    # any full-content copy whose source also exists in DerivedSources/WebCore/
+    # to a 1-line redirect. Then both include spellings resolve to the same
+    # physical file and #pragma once dedupes correctly.
     set +e
-    ninja -j"$JOBS" JavaScriptCore WebCore WebKitLegacy 2>&1 | tee "$BUILD_LOG"
+    ninja -j"$JOBS" JavaScriptCore WebCore 2>&1 | tee "$BUILD_LOG"
     local RC=${PIPESTATUS[0]}
+    set -e
+    if [ "$RC" -ne 0 ]; then
+        err "Ninja build (JSC+WebCore stage) failed (exit $RC). Full log: $BUILD_LOG"
+        grep -E 'FAILED:|error:|fatal error:|ld:|Undefined symbol|duplicate symbol|linker command failed|cannot find|file not found' "$BUILD_LOG" 2>/dev/null \
+            | grep -v 'note: *in instantiation\|note: *explicitly cast' | head -60 || tail -40 "$BUILD_LOG"
+        warn "First-pass 605 builds surface additional 10.6-SDK breaks (audit §16)."
+        warn "Iterate patches/overlay in patches-610/ and re-run: ./build_605.sh --clean"
+        exit 1
+    fi
+
+    # Convert full-content copies in ForwardingHeaders/WebCore/ to redirects
+    # when the same basename exists in DerivedSources/WebCore/. Idempotent.
+    local WC_FWD="$BUILD_DIR/DerivedSources/ForwardingHeaders/WebCore"
+    local WC_DS="$BUILD_DIR/DerivedSources/WebCore"
+    if [ -d "$WC_FWD" ] && [ -d "$WC_DS" ]; then
+        local CONV=0
+        for stub in "$WC_FWD"/*.h; do
+            [ -f "$stub" ] || continue
+            local name=$(basename "$stub")
+            local real="$WC_DS/$name"
+            [ -f "$real" ] || continue
+            # Skip if already a 1-line redirect.
+            local first=$(head -1 "$stub" | head -c 200)
+            case "$first" in
+                '#include '*) continue ;;
+            esac
+            # Full-content copy + matching DerivedSources file -> convert.
+            printf '#include "%s"\n' "$real" > "$stub"
+            CONV=$((CONV + 1))
+        done
+        if [ "$CONV" -gt 0 ]; then
+            info "  converted $CONV ForwardingHeaders/WebCore full-copy -> redirect (DerivedSources/WebCore)"
+        fi
+    fi
+
+    set +e
+    ninja -j"$JOBS" WebKitLegacy 2>&1 | tee -a "$BUILD_LOG"
+    RC=${PIPESTATUS[0]}
     set -e
 
     if [ "$RC" -ne 0 ]; then
