@@ -1,0 +1,53 @@
+From: startergo <7897244+startergo@users.noreply.github.com>
+Date: Mon Aug 3 12:30:00 2026 -0400
+Subject: [leopard] WebCore: add ForwardingHeaders/JavaScriptCore to private include path
+
+WebCore reaches JavaScriptCore internal headers (heap/Weak.h,
+runtime/WriteBarrier.h, etc.) transitively through forwarding stubs at
+ForwardingHeaders/JavaScriptCore/. The forwarding stub for <JavaScriptCore/
+Weak.h> redirects to the real heap/Weak.h, which does a bare-quote
+  #include "JSExportMacros.h"
+that must resolve against WebCore's include path.
+
+The JSC source root is NOT propagated to WebCore via CMake: JSC declares
+its 30+ source subdirs as PRIVATE (JavaScriptCore_PRIVATE_INCLUDE_DIRECTORIES
+in Source/JavaScriptCore/CMakeLists.txt:14) — they don't flow through
+target_link_libraries. JSC's PUBLIC include (JavaScriptCore_INCLUDE_DIRECTORIES
+at line 10) only exports ${JavaScriptCore_FRAMEWORK_HEADERS_DIR}, which is
+${FORWARDING_HEADERS_DIR} (the parent) — NOT the JSC subdirectory.
+
+Result: WebCore compiles get -I.../ForwardingHeaders (parent) but not
+-I.../ForwardingHeaders/JavaScriptCore. The bare-quote includes from JSC
+internal headers can resolve the prefixed form (ForwardingHeaders/
+JavaScriptCore/JSExportMacros.h) only if the JSC subdir is on the path.
+
+The build_610.sh phase5 python already creates forwarding stubs at
+ForwardingHeaders/JavaScriptCore/<header> for every <JavaScriptCore/X>
+include found in WebCore. Adding ${JavaScriptCore_FRAMEWORK_HEADERS_DIR}
+/JavaScriptCore to WebCore's private includes makes those stubs resolvable
+via the bare-quote form too — covering every JSC header phase5 stubs,
+without enumerating each JSC source subdir manually.
+
+Without this, files like Modules/gamepad/GamepadEvent.cpp (which transitively
+reaches heap/Weak.h through Event.h → ScriptWrappable.h) fail with:
+  fatal error: 'JSExportMacros.h' file not found
+
+This patch was lost in a --clean-then-reconfigure cycle during the GL
+present path work (the working-tree build.ninja that contained the
+equivalent hand-edit was destroyed). Promoting it to patches-610/ makes
+the fix durable across --clean.
+
+Verified by direct test: adding the equivalent -I flag to the GamepadEvent
+compile command produced a clean 29,720-byte .o with zero errors.
+
+diff --git a/Source/WebCore/PlatformMac.cmake b/Source/WebCore/PlatformMac.cmake
+--- a/Source/WebCore/PlatformMac.cmake
++++ b/Source/WebCore/PlatformMac.cmake
+@@ -102,6 +102,7 @@ if (NOT LOOKUP_FRAMEWORK-NOTFOUND)
+ endif ()
+
+ list(APPEND WebCore_PRIVATE_INCLUDE_DIRECTORIES
++    "${JavaScriptCore_FRAMEWORK_HEADERS_DIR}/JavaScriptCore"
+     "${WEBCORE_DIR}/Modules/pictureinpicture"
+     "${WEBCORE_DIR}/Modules/remoteplayback"
+     "${WEBCORE_DIR}/Modules/webauthn/apdu"
