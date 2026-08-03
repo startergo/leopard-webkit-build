@@ -761,9 +761,26 @@ for dp, _, files in os.walk(src_root):
 def best(basename, fw):
     c = real.get(basename, [])
     if not c: return None
+    # Map the forwarding-header framework prefix to its actual source-tree
+    # subpath. The original `"/Source/%s/" % fw` check failed for PAL because
+    # PAL's source path is /Source/WebCore/PAL/pal/ (not /Source/pal/), so
+    # the -50 bonus never fired and the shorter /Source/WTF/wtf/... won the
+    # (score, len(p)) tiebreaker for ambiguous basenames like ExportMacros.h,
+    # Logging.h, Handle.h, SleepDisabler.h, UIKitSPI.h. That redirected
+    # ForwardingHeaders/pal/Logging.h -> WebKit/Platform/Logging.h (wrong)
+    # instead of PAL/pal/Logging.h (correct), which made GCController.cpp's
+    # PAL::registerNotifyCallback resolve against the wrong header.
+    fw_source_paths = {
+        "JavaScriptCore": "/Source/JavaScriptCore/",
+        "pal":            "/Source/WebCore/PAL/pal/",
+        "bmalloc":        "/Source/bmalloc/bmalloc/",
+        "wtf":            "/Source/WTF/wtf/",
+        "WebCore":        "/Source/WebCore/",
+    }
+    fw_path = fw_source_paths.get(fw, "/Source/%s/" % fw)
     def score(p):
         s = 0
-        if "/Source/%s/" % fw in p: s -= 50
+        if fw_path in p: s -= 50
         if fw == "WebKitLegacy" and "/Source/WebKit/" in p: s += 100
         if "/win/" in p: s += 80
         if "/mac/" in p: s -= 8
