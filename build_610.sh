@@ -800,26 +800,32 @@ def best(basename, fw):
     def score(p):
         s = 0
         if fw_path in p: s -= 50
-        # Cross-framework territory penalty: when scoring candidates for one
-        # framework's forwarding header, penalize paths that live under a
-        # DIFFERENT framework's source path. Without this, ambiguous basenames
-        # like PopupMenu.h (WebCore/platform/PopupMenu.h vs PAL/pal/system/mac/
-        # PopupMenu.h) resolve to the wrong framework because the -50 same-fw
-        # bonus fires for both (PAL lives under /Source/WebCore/PAL/, so the
-        # WebCore bonus matches PAL paths too). The territory penalty makes
-        # the cross-framework candidate score +50 worse than the in-framework
-        # one, which combined with the -50 bonus gives a 100-point gap.
+        # Cross-framework territory penalty using LONGEST-MATCH semantics.
+        # A candidate may match multiple fw paths (PAL is nested under
+        # /Source/WebCore/PAL/pal/ which contains /Source/WebCore/). The
+        # candidate's "true territory" is the fw with the LONGEST matching
+        # path — that's the most specific framework it belongs to. Penalize
+        # only when the true territory differs from the requested fw.
         #
-        # Skip the penalty when the candidate is already in the current fw's
-        # own path — PAL's source lives under /Source/WebCore/PAL/ which would
-        # otherwise trigger WebCore's territory check when fw="pal".
-        if fw_path not in p:
-            for other_fw, other_path in fw_source_paths.items():
-                if other_fw == fw:
-                    continue
-                if other_path in p:
-                    s += 50
-                    break
+        # Without this, ambiguous basenames resolve wrong in both directions:
+        #   - PopupMenu.h (WebCore/platform vs PAL/pal/system/mac): PAL won
+        #     because /mac/ gave it -8 extra after a too-broad skip guard
+        #     bypassed the territory check.
+        #   - NSURLDownloadSPI.h (PAL/pal/spi/cocoa vs WebKitLegacy/mac/Misc):
+        #     WebKitLegacy won because PAL got +50 for "being in WebCore"
+        #     even though PAL IS the requested fw.
+        # Longest-match resolves both: PAL paths' longest match is "pal"
+        # (more specific than "WebCore"), so when fw="pal" no penalty fires;
+        # when fw="WebCore" the PAL candidate gets penalized because its
+        # true territory is "pal" not "WebCore".
+        best_fw = None
+        best_len = 0
+        for candidate_fw, candidate_path in fw_source_paths.items():
+            if candidate_path in p and len(candidate_path) > best_len:
+                best_fw = candidate_fw
+                best_len = len(candidate_path)
+        if best_fw is not None and best_fw != fw:
+            s += 50
         if fw == "WebKitLegacy" and "/Source/WebKit/" in p: s += 100
         if "/win/" in p: s += 80
         if "/mac/" in p: s -= 8
