@@ -1,0 +1,102 @@
+# selector-sweep-safe.txt — selectors VERIFIED SAFE on 10.6, with reasons.
+# Maintained by hand. Every time the sweep classifies a new selector, add a
+# line here (so it stops reporting) documenting WHY it is safe.
+#
+# Format:  <selector> <CATEGORY> <reason>
+# Categories:
+#   PROBED        runtime respondsToSelector guard exists at the call site
+#   GATED         compiled out by version gate / LEOPARD_WEBKIT / feature flag
+#   OURS          method defined on a class/category in our own code
+#   UNREACHABLE   call site cannot execute on 10.6 (hardware/class absent)
+#   WRAPPED       inside BEGIN/END_BLOCK_OBJC_EXCEPTIONS
+#   NIL-SAFE      receiver is nil on 10.6 (messaging nil is a no-op)
+#   SOFT-LINKED   soft-linked class/framework; absent -> nil, no send
+#   PRESENT-106   exists in the 10.6 runtime (false candidate / artifact)
+#
+# --- Fixed in this sweep's history (probe + fallback at call site) ---
+_lp_simplifiedDisplayString	PROBED	DragImageCocoa.mm — LinkPresentation SPI 10.15+
+labelColor	PROBED	DragImageCocoa.mm — 10.10+; fallback controlTextColor
+secondaryLabelColor	PROBED	DragImageCocoa.mm — 10.10+; fallback disabledControlTextColor
+tertiaryLabelColor	PROBED	WebCoreFullScreenPlaceholderView.mm — 10.10+
+quaternaryLabelColor	PROBED	DragImageCocoa.mm — 10.10+; fallback translucent gray
+IBeamCursorForVerticalLayout	PROBED	CursorMac.mm — 10.7+; fallback IBeamCursor
+documentScrollView	PROBED	WebPDFView.mm — 10.7+ PDFKit; subview-walk fallback
+currentRequest	PROBED	WebCoreResourceHandleAsOperationQueueDelegate.mm — 10.8+; fallback originalRequest
+_schemeWasUpgradedDueToDynamicHSTS	PROBED	WebCoreURLResponse.mm — 10.7+ SPI
+isDirectionInvertedFromDevice	PROBED	PlatformEventFactoryMac.mm — 10.7+
+_stateAnimationRunning	PROBED	ThemeMac.mm — 10.7+ NSButtonCell SPI
+accessibilityDisplayShouldInvertColors	PROBED	PlatformScreenMac.mm — 10.8+
+accessibilityDisplayShouldReduceMotion	PROBED	ThemeMac.mm — 10.9+
+setAppearance:	PROBED	ThemeMac.mm — 10.9+ (also NSAppearance class-existence check)
+#
+# --- Gated / unreachable / wrapped / nil-safe ---
+currentAppearance	GATED	NSAppearance uses sit under HAVE(OS_DARK_MODE_SUPPORT) (off < 10.14) or LEOPARD_WEBKIT gates
+_drawInRect:context:options:	GATED	ScrollbarThemeMac.mm under #if !LEOPARD_WEBKIT
+force	GATED	PlatformEventFactoryMac.mm under __MAC_OS_X_VERSION_MIN_REQUIRED >= 101000
+drawsAsynchronously	GATED	WebHTMLView.mm under >= 1080
+standardQuickLookMenuItem	UNREACHABLE	WebImmediateActionController only if NSImmediateActionGestureRecognizer exists (10.10.3+)
+gestureRecognizers	UNREACHABLE	WebView.mm — guarded by _private->immediateActionController (nil on 10.6)
+_linenPatternImage	WRAPPED	ScrollbarThemeMac.mm — BEGIN_BLOCK_OBJC_EXCEPTIONS
+overlayScrollerStateIsLocked	NIL-SAFE	NSScrollerImpPair machinery gated; m_scrollerImpPair nil on 10.6
+mouseMovedInContentArea	NIL-SAFE	same gate — instancesRespond check leaves pair nil
+mouseEnteredScroller	NIL-SAME	same gate
+mouseExitedScroller	NIL-SAFE	same gate
+mouseEnteredContentArea	NIL-SAFE	same gate
+contentAreaDidResize	NIL-SAFE	same gate
+flashScrollers	NIL-SAFE	same gate
+hideOverlayScrollers	NIL-SAFE	same gate
+unlockOverlayScrollerState	NIL-SAFE	same gate
+verticalScrollerImp	NIL-SAFE	same gate
+horizontalScrollerImp	NIL-SAFE	same gate
+uiStateTransitionProgress	NIL-SAFE	same gate
+expansionTransitionProgress	NIL-SAFE	same gate
+knobAlpha	NIL-SAFE	same gate
+trackAlpha	NIL-SAFE	same gate
+dataComplete	NIL-SAFE	WebFilterEvaluator soft-linked; evaluator nil unless managed session
+filterState	NIL-SAFE	same
+#
+# --- Our own classes/categories (receiver is ours) ---
+shouldRequestCandidates	OURS	WebView.mm
+_storageDirectoryPath	OURS	WebStorageManager.mm
+_dummyPasteboardType	OURS	WebHTMLView.mm
+_clearCredentials	OURS	WebHTMLView category (performSelector on WebView)
+_isIconLoadingEnabled	OURS	WebView class method
+sharedDatabaseIfExists	OURS	WebPluginDatabase
+supportedMediaMIMETypes	OURS	WebHTMLRepresentation
+registerAsObserver	OURS	ScrollbarThemeMac own class
+setPosition:	OURS	WebCoreCALayerExtras category (self-send, CALayer setPosition: is ancient anyway)
+setScale:	OURS	WebPlainWhiteView
+_certificateView-family	OURS	see WebInspectorClient (SFCertificatePanel is 10.6-present)
+updateTouchBar	OURS	WebView.mm private method
+_injectLeopardCompatUserScript	OURS	WebView.mm
+# (the ~200 WebPreferences accessors + DOM bindings + internal _-methods that
+#  showed up in sweep output are all OURS on our own classes — omitted here;
+#  the sweep script whitelists whole-file receivers, see SELECTOR-SWEEP.md)
+#
+# --- Present on 10.6 (false candidates) ---
+deleteCookie:	PRESENT-106	NSHTTPCookieStorage — single-part selectors are stored WITH the colon
+certificateView	PRESENT-106	SFCertificatePanel — SecurityInterface.framework (was outside first dump)
+startLiveResize	PRESENT-106	NSView — ancient; strings artifact
+endLiveResize	PRESENT-106	NSView — same
+insertText	PRESENT-106	NSResponder — same
+setVolume:	PRESENT-106	NSSpeechSynthesizer — ancient
+showWindow	PRESENT-106	NSWindow/NSDocument — ancient
+setProperty:forKey:inRequest:	PRESENT-106	NSURLProtocol — ancient
+_setProperty:forKey:	PRESENT-106	NSMutableURLRequest SPI present on 10.6
+complete:	PRESENT-106	NSResponder — ancient
+setFillColor:	PRESENT-106	NSBezierPath — ancient
+setLineWidth:	PRESENT-106	NSBezierPath — ancient
+setShadow:	PRESENT-106	NSShadow — ancient
+setShadowOffset:	PRESENT-106	NSShadow — ancient
+setStringValue:	PRESENT-106	NSCell — ancient
+setFloatValue:	PRESENT-106	NSCell — ancient
+setValue:	PRESENT-106	KVC — ancient
+currentRequest-params	PRESENT-106	(only parameter names, not sends)
+#
+# --- Added during tooling validation (2026-09-07, second pass) ---
+_timingData	PROBED	ResourceHandleMac.mm — NSURLConnection SPI absent on 10.6; empty metrics fallback
+CGContext	OURS	overlay category LeopardCGContext (patches-610/overlay/sdk_stubs_605.mm → graphicsPort)
+set	PRESENT-106	3-char selectors are invisible to strings (4-char minimum) — NSMutableSet set / NSCursor set are ancient; verify with the runtime probe
+JSGlobalContextRef	OURS	JSContext C-bridge getters implemented in our JavaScriptCore
+JSValueRef	OURS	same
+URLSession	OURS	WebCoreNSURLSession delegate protocol sends (our shim)
