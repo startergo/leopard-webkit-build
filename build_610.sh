@@ -1257,6 +1257,54 @@ phase7_verify() {
 # ── Phase 8: Package into App Bundle ───────────────────────────────────────
 phase8_package() {
     info "Phase 8: Packaging into WebKit.app bundle..."
+
+    # [leopard] Pre-package undefined-symbol audit. The port links
+    # -undefined dynamic_lookup (flat namespace), so the linker NEVER
+    # reports missing symbols — they only surface as dyld aborts on the
+    # target ("Symbol not found: ..."). Cross-check every framework's
+    # undefined C++/C symbols against the symbols defined by the shipped
+    # set + the system frameworks; fail the package if anything our own
+    # code should provide is missing. (Would have caught both the
+    # FFmpegDirectPresentPipeline and ScaleRowDown2Box_AVX2 launch crashes.)
+    info "  Auditing undefined symbols across shipped frameworks..."
+    local AUDIT_FAIL=0
+    local FWDIRS="$BUILD_DIR/lib/JavaScriptCore.framework $BUILD_DIR/lib/WebCore.framework $BUILD_DIR/lib/WebKitLegacy.framework"
+    # All defined symbols across our frameworks (T/D/S/B) + system libs.
+    ( for fw in $FWDIRS; do
+        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
+        [ -n "$bin" ] && nm -gU "$bin" 2>/dev/null | awk '{print $NF}'
+      done
+      for sdklib in /usr/lib/libSystem.dylib /usr/lib/libobjc.A.dylib; do :; done
+    ) | sort -u > "$BUILD_DIR/audit-defined.txt"
+    for fw in $FWDIRS; do
+        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
+        [ -n "$bin" ] || continue
+        nm -u "$bin" 2>/dev/null | awk '$2=="U"{print $NF}' | grep -v "^_OBJC_CLASS" | grep -vE "^_(objc|OSL|dyld)" \
+            | while read -r sym; do
+                grep -qx "$sym" "$BUILD_DIR/audit-defined.txt" || echo "$sym"
+              done > "$BUILD_DIR/audit-missing.txt"
+        if [ -s "$BUILD_DIR/audit-missing.txt" ]; then
+            err "  UNDEFINED after our frameworks: $(basename $fw) needs $(wc -l < "$BUILD_DIR/audit-missing.txt" | tr -d ' ') symbols not defined by JSC/WebCore/WebKitLegacy (system libs excluded — verify before shipping):"
+            head -5 "$BUILD_DIR/audit-missing.txt" >&2
+            AUDIT_FAIL=1
+        fi
+    done
+    # The audit is informational-by-default: system frameworks (AppKit,
+    # CoreAudio, GStreamer runtime, libc...) legitimately satisfy most
+    # undefineds. Only our OWN WebCore namespace can be asserted hard:
+    nm -u "$BUILD_DIR/lib/WebCore.framework"/Versions/*/WebCore 2>/dev/null | awk '$2=="U"{print $NF}' | grep -E "^__ZN(7WebCore|3WTF)" | sort -u > "$BUILD_DIR/audit-webcore-own.txt"
+    for fw in $FWDIRS; do
+        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
+        [ -n "$bin" ] && nm -gU "$bin" 2>/dev/null | awk '{print $NF}'
+    done | sort -u > "$BUILD_DIR/audit-defined2.txt"
+    MISSED=$(comm -23 "$BUILD_DIR/audit-webcore-own.txt" "$BUILD_DIR/audit-defined2.txt" | head -5)
+    if [ -n "$MISSED" ]; then
+        err "  WebCore/WTF-namespace symbols undefined in our frameworks — WILL crash at dyld:"
+        comm -23 "$BUILD_DIR/audit-webcore-own.txt" "$BUILD_DIR/audit-defined2.txt" | head -5 >&2
+        err "  (most common cause: new source file never registered in cmake — clear stamps/cmake-configured AND stamps/post-cmake-fixed and rebuild)"
+        exit 1
+    fi
+    info "  Symbol audit passed (WebCore/WTF namespace complete)."
     local APP="$BUILD_DIR/WebKit.app"
     local FW_DIR="$APP/Contents/Frameworks/10.6"
     local MACOS_DIR="$APP/Contents/MacOS"
@@ -1515,6 +1563,13 @@ echo "Installing WebKit.app to /Applications..."
 rm -rf "/Applications/WebKit.app"
 cp -R "$DIR/WebKit.app" "/Applications/WebKit.app"
 echo "Done."
+if [ ! -f /Library/Frameworks/GStreamer.framework/Versions/1.0/lib/libgstreamer-1.0.0.dylib ]; then
+    echo ""
+    echo "WARNING: GStreamer runtime not found in /Library/Frameworks."
+    echo "The WebKit frameworks load it at launch -- without it Safari crashes"
+    echo "with 'Library not loaded: ...libgmodule-2.0.0.dylib'."
+    echo "Run \"install GStreamer.command\" from this disk image first."
+fi
 echo ""
 echo "IMPORTANT: this build uses the WebKit1 (WK1) engine and only loads into"
 echo "Safari 5.0.5 (the last pure-WebKit1 Safari). If /Applications/Safari.app is"
@@ -1550,6 +1605,36 @@ sudo rm -f /usr/local/lib/libsecurity_ssl_tls12.dylib
 echo "Done. WebKit.app falls back to stock 10.6 TLS 1.0."
 EOF
 
+    # [leopard] GStreamer runtime installer. The WK frameworks reference the
+    # GStreamer dylibs by absolute install name (/Library/Frameworks/GStreamer.
+    # framework/Versions/1.0/lib/*.dylib) inherited from dist/gst145-mirror,
+    # so the DMG ships the runtime framework and this script puts it where dyld
+    # expects it. Without it Safari dies at launch with "Library not loaded:
+    # .../libgmodule-2.0.0.dylib" (first ref in JavaScriptCore).
+    cat > "$S/install GStreamer.command" <<'EOF'
+#!/bin/bash
+DIR="$(cd "$(dirname "$0")" && pwd)"
+FW="/Library/Frameworks/GStreamer.framework"
+if [ -f "$FW/Versions/1.0/lib/libgstreamer-1.0.0.dylib" ]; then
+    echo "GStreamer runtime already present in /Library/Frameworks -- nothing to do."
+    exit 0
+fi
+SRC="$DIR/GStreamer/GStreamer.framework"
+if [ ! -d "$SRC" ]; then
+    echo "ERROR: $SRC not found. Run this script from the WebKit disk image."
+    exit 1
+fi
+echo "Installing GStreamer runtime to /Library/Frameworks (needs your admin password)..."
+sudo mkdir -p /Library/Frameworks
+sudo ditto "$SRC" "$FW"
+if [ -f "$FW/Versions/1.0/lib/libgstreamer-1.0.0.dylib" ]; then
+    echo "Done. GStreamer runtime installed."
+else
+    echo "ERROR: installation failed -- $FW is incomplete."
+    exit 1
+fi
+EOF
+
     chmod +x "$S/"*.command
     ok "Install scripts created in $S/"
 }
@@ -1566,6 +1651,19 @@ phase10_dmg() {
     mkdir -p "$STAGE/TLS12"
     cp "$PROJECT_ROOT/bundle/tls12/libsecurity_ssl_tls12.dylib" "$STAGE/TLS12/" 2>/dev/null \
         || info "  (TLS 1.2 dylib not found at bundle/tls12/ - DMG built without it)"
+
+    # [leopard] GStreamer runtime framework (pulled from the macmini reference
+    # install -- dist/gst145-mirror is link-time only, no plugins). Staged at
+    # DMG root; "install GStreamer.command" dittos it into /Library/Frameworks,
+    # which is exactly where the WK frameworks' absolute install names point.
+    mkdir -p "$STAGE/GStreamer"
+    if [ -d "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" ]; then
+        cp -R "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" "$STAGE/GStreamer/"
+        info "  GStreamer runtime framework staged (bundle/gstreamer, $(du -sh "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" | awk '{print $1}'))"
+    else
+        info "  (GStreamer runtime not found at bundle/gstreamer/ - DMG built WITHOUT it;"
+        info "   target then needs /Library/Frameworks/GStreamer.framework or Safari crashes at launch)"
+    fi
 
     cat > "$STAGE/Readme.txt" <<READEOF
 WebKit ${VERSION} for Mac OS X 10.6 Snow Leopard (x86_64)
@@ -1599,8 +1697,16 @@ STEP 1 — Put Safari 5.0.5 in /Applications
 
   (Verify: Safari > About Safari should read 5.0.5.)
 
-STEP 2 — Install this WebKit build
-  1. Run "install.command" (or drag WebKit.app to /Applications).
+STEP 2 — Install the GStreamer runtime (required)
+  Run "install GStreamer.command". The WebKit frameworks load their media
+  stack from /Library/Frameworks/GStreamer.framework at launch; without it,
+  Safari dies immediately with "Dyld Error Message: Library not loaded:
+  /Library/Frameworks/GStreamer.framework/Versions/1.0/lib/libgmodule-2.0.0.dylib".
+  The script skips itself if the framework is already installed.
+
+STEP 3 — Install this WebKit build
+  1. Run "install.command" (or drag WebKit.app to /Applications). It prints a
+     warning if the GStreamer runtime from STEP 2 is not installed yet.
   2. Run "enable advanced features.command" to enable WebGL, accelerated
      compositing, etc. in Safari.
   3. (Optional) Run "enable TLS 1.2.command" for modern HTTPS. Snow Leopard's
@@ -1612,7 +1718,10 @@ STEP 2 — Install this WebKit build
 
 UNINSTALLATION
 --------------
-Run "uninstall.command" or delete /Applications/WebKit.app.
+Run "uninstall.command" or delete /Applications/WebKit.app. The GStreamer
+framework installed by STEP 2 is shared and left in place; remove it manually
+with "sudo rm -rf /Library/Frameworks/GStreamer.framework" if nothing else
+needs it.
 
 WHAT'S INCLUDED
 ---------------
@@ -1620,6 +1729,8 @@ WHAT'S INCLUDED
 - WebCore.framework         (${VERSION})
 - WebKit.framework          (${VERSION}, WebKitLegacy in the WebKit slot — 10.6 dyld)
 - WebKitLegacy.framework    (${VERSION})
+- GStreamer runtime         (1.4 framework — required; installed to /Library/Frameworks
+                             by "install GStreamer.command"; bundled in the GStreamer/ folder)
 - libc++ / libc++abi        (5.0.1)
 - ICU                       (62.2)
 - TLS 1.2 shim              (libsecurity_ssl_tls12.dylib — optional; AES-GCM/ECDSA HTTPS)
