@@ -30,6 +30,7 @@ agents/skills/test-skill2/
 .DS_Store
 AGENTS.md
 .threadbridge/
+.scratch/
 
 # Compiled objects
 *.o
