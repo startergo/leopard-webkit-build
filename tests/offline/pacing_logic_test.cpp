@@ -61,6 +61,30 @@ struct AudioMasterInputs {
     double gapBridgeSec;     // kGapBridgeSec (3.5)
 };
 
+// behindClockShouldReseatBackward: the CONTENT-BEHIND-THE-CLOCK decision (2nd follow-up).
+//   Observed on YouTube after both forward re-seats were deployed: audio (master) raced
+//   ahead to ~40s while video presentation stalled near 26s (video buffered only to ~30s);
+//   then YouTube re-appended from ~20s WITHOUT calling seek() (resetPtsForSeek logged 0
+//   times; 401 audio 'backward jump 59.975 -> 19.994' events). Every newly decoded video
+//   frame (~20s) is then ~20s behind the clock and discarded as late, the audio gate drops
+//   all audio more than 1s behind the clock, the device clock stays frozen at 39.98s, and
+//   presentedCount never moves again (decoded climbs ~400/s, presented flat at 797).
+//   Both existing re-seats only move the clock FORWARD, so neither fires.
+//   The fix: when fresh decoded video keeps arriving far BEHIND the clock (beyond the gap
+//   bridge) and nothing has been presented for a grace period, re-seat the clock BACKWARD
+//   onto the newest decoded arrival (and flush audio so it restarts on that timeline).
+//   Must NOT fire for ordinary slightly-late frames, while presentation is still moving,
+//   when nothing is arriving, or when the arrivals are within the bridge of the clock.
+
+struct BehindClockInputs {
+    double clockSec;            // published effective clock
+    double displayedPts;        // video: last presented frame PTS (-1 if none)
+    double newestDecodedPts;    // video: PTS of the most recent decoded arrival (-1 if none)
+    double secondsSincePresent; // wall time since the last successful present
+    double gapBridgeSec;        // kGapBridgeSec (3.5)
+    double graceSec;            // kReseatGraceSec (2.0)
+};
+
 #if __has_include("pacing_logic.h")
   #include "pacing_logic.h"   // worker's fixed implementation (preferred)
   #define IMPL "worker"
@@ -83,6 +107,8 @@ struct AudioMasterInputs {
   // returns the audio position unconditionally. So this is always false, which is
   // exactly the bug the audioMaster case below catches.
   static bool audioMasterShouldReseatVideo(const AudioMasterInputs&) { return false; }
+  // REFERENCE (current behavior): nothing ever moves the clock backward without a seek().
+  static bool behindClockShouldReseatBackward(const BehindClockInputs&) { return false; }
   #define IMPL "reference(buggy)"
 #endif
 
@@ -175,6 +201,54 @@ int main() {
                               /*displayed*/ 5.0, /*videoFrontier*/ -1.0, /*bridge*/ 3.5 };
         check(!audioMasterShouldReseatVideo(in), "audio-master: no re-seat with no frontier (-1)",
               "no decoded video frontier -> must hold");
+    }
+
+    // ---- Content behind the clock (backward refeed without seek) ----
+
+    // Case 9 — THE OBSERVED FREEZE: clock 40.0, last present 26.5, newest decoded arrival
+    // 20.3 (~20s behind), nothing presented for 5s. Must re-seat backward.
+    {
+        BehindClockInputs in{ 40.0, 26.5, 20.3, 5.0, 3.5, 2.0 };
+        check(behindClockShouldReseatBackward(in), "behind-clock: re-seats backward on a stranded refeed",
+              "fresh content ~20s behind a frozen clock, nothing presented for 5s -> must re-seat back");
+    }
+
+    // Case 10 — ordinary late frame: newest arrival 0.1s behind the clock, presenting
+    // normally. Must NOT re-seat (late frames are simply dropped).
+    {
+        BehindClockInputs in{ 10.0, 9.95, 9.9, 0.05, 3.5, 2.0 };
+        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat for an ordinary late frame",
+              "a frame slightly behind the clock is normal; must not rewind playback");
+    }
+
+    // Case 11 — far behind but presentation still moving (last present 0.1s ago): decode
+    // catching up after a transient. Must NOT re-seat.
+    {
+        BehindClockInputs in{ 40.0, 39.9, 20.3, 0.1, 3.5, 2.0 };
+        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat while presentation moves",
+              "frames are still being presented; the behind arrivals are stragglers, not a stall");
+    }
+
+    // Case 12 — nothing arriving (-1): stalled but no content to re-seat onto. Must NOT.
+    {
+        BehindClockInputs in{ 40.0, 26.5, -1.0, 5.0, 3.5, 2.0 };
+        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat with no arrivals",
+              "no decoded content to jump to; hold and let the source append");
+    }
+
+    // Case 13 — behind, stalled, but within the bridge (2.5s < 3.5s): normal stall-wait
+    // territory. Must NOT re-seat.
+    {
+        BehindClockInputs in{ 10.0, 9.0, 7.5, 5.0, 3.5, 2.0 };
+        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat within the bridge",
+              "a gap inside the bridge is handled by the existing stall/hold logic");
+    }
+
+    // Case 14 — stalled only briefly (1.0s < grace 2.0s). Must NOT re-seat yet.
+    {
+        BehindClockInputs in{ 40.0, 26.5, 20.3, 1.0, 3.5, 2.0 };
+        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat before the grace window",
+              "stall shorter than the grace window; the source may still catch up");
     }
 
     printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
