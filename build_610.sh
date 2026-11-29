@@ -437,7 +437,6 @@ phase4_cmake() {
     # SIGBUS guard, 10.7+/10.9+/10.11+ API avoidance, 10.6 threading primitives,
     # AVFoundation/media exclusions, NSUnarchiver archive stubs). Spans JSC/WTF/WebCore/WebKitLegacy.
     COMMON_FLAGS="$COMMON_FLAGS -DLEOPARD_WEBKIT"
-    COMMON_FLAGS="$COMMON_FLAGS -DLEOPARD_WEBKIT"
     COMMON_FLAGS="$COMMON_FLAGS $FW_FLAGS"
     # [leopard] WebCore's 610 ANGLE/WebGL files (platform/graphics/angle/*.cpp,
     # GraphicsContextGL*Cocoa.mm) include <ANGLE/...> and ANGLE-internal headers
