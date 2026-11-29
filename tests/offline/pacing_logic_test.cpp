@@ -61,29 +61,24 @@ struct AudioMasterInputs {
     double gapBridgeSec;     // kGapBridgeSec (3.5)
 };
 
-// behindClockShouldReseatBackward: the CONTENT-BEHIND-THE-CLOCK decision (2nd follow-up).
-//   Observed on YouTube after both forward re-seats were deployed: audio (master) raced
-//   ahead to ~40s while video presentation stalled near 26s (video buffered only to ~30s);
-//   then YouTube re-appended from ~20s WITHOUT calling seek() (resetPtsForSeek logged 0
-//   times; 401 audio 'backward jump 59.975 -> 19.994' events). Every newly decoded video
-//   frame (~20s) is then ~20s behind the clock and discarded as late, the audio gate drops
-//   all audio more than 1s behind the clock, the device clock stays frozen at 39.98s, and
-//   presentedCount never moves again (decoded climbs ~400/s, presented flat at 797).
-//   Both existing re-seats only move the clock FORWARD, so neither fires.
-//   The fix: when fresh decoded video keeps arriving far BEHIND the clock (beyond the gap
-//   bridge) and nothing has been presented for a grace period, re-seat the clock BACKWARD
-//   onto the newest decoded arrival (and flush audio so it restarts on that timeline).
-//   Must NOT fire for ordinary slightly-late frames, while presentation is still moving,
-//   when nothing is arriving, or when the arrivals are within the bridge of the clock.
+// clampClockToBuffered / bufferedContains: the BUFFERED-RANGE CONTRACT (3rd follow-up).
+//   Observed on YouTube with both forward re-seats deployed: the page saw
+//   video.buffered=[0.00-0.27 4.03-43.83 45.30-66.23] while currentTime=76.9, readyState=1,
+//   'buffer health 0' in Stats for nerds. Our clock is driven by what OUR byte-ring demuxer
+//   parsed, not by WebCore's SourceBuffer sample map (which honours YouTube's remove()/
+//   eviction and is what the page sees), so the clock ran ~10s past the end of everything
+//   buffered. YouTube then re-appended endlessly (512MB fed for ~80s of video), the demuxer
+//   re-parsed old windows, the live edge starved, video froze at ~45s, and YouTube rebuilt
+//   the MediaSource. A real MSE player can never advance currentTime past the end of the
+//   buffered range that contains it: it holds there (readyState HAVE_CURRENT_DATA, 'waiting')
+//   and the page appends (or seeks over a gap). Every clock path (wall, audio master, both
+//   re-seats) must respect that; a re-seat target must lie inside a buffered range.
+//   prevClock = last published clock; proposed = what the clock logic wants this tick.
+//   Rule: if prevClock is inside a range, result = min(proposed, range.end). If prevClock is
+//   NOT inside a range (sitting at an end or in a gap): jump to the next range's start if it
+//   begins within gapJumpSec of prevClock, else hold at prevClock. No ranges => hold.
 
-struct BehindClockInputs {
-    double clockSec;            // published effective clock
-    double displayedPts;        // video: last presented frame PTS (-1 if none)
-    double newestDecodedPts;    // video: PTS of the most recent decoded arrival (-1 if none)
-    double secondsSincePresent; // wall time since the last successful present
-    double gapBridgeSec;        // kGapBridgeSec (3.5)
-    double graceSec;            // kReseatGraceSec (2.0)
-};
+struct BufferedRange { double start; double end; };
 
 #if __has_include("pacing_logic.h")
   #include "pacing_logic.h"   // worker's fixed implementation (preferred)
@@ -107,8 +102,9 @@ struct BehindClockInputs {
   // returns the audio position unconditionally. So this is always false, which is
   // exactly the bug the audioMaster case below catches.
   static bool audioMasterShouldReseatVideo(const AudioMasterInputs&) { return false; }
-  // REFERENCE (current behavior): nothing ever moves the clock backward without a seek().
-  static bool behindClockShouldReseatBackward(const BehindClockInputs&) { return false; }
+  // REFERENCE (current behavior): the clock ignores the element-visible buffered ranges.
+  template<typename R> static double clampClockToBuffered(double, double proposed, const R*, unsigned, double) { return proposed; }
+  template<typename R> static bool bufferedContains(const R*, unsigned, double) { return true; }
   #define IMPL "reference(buggy)"
 #endif
 
@@ -203,52 +199,51 @@ int main() {
               "no decoded video frontier -> must hold");
     }
 
-    // ---- Content behind the clock (backward refeed without seek) ----
-
-    // Case 9 — THE OBSERVED FREEZE: clock 40.0, last present 26.5, newest decoded arrival
-    // 20.3 (~20s behind), nothing presented for 5s. Must re-seat backward.
+    // ---- Buffered-range contract (clock must stay inside what the page sees) ----
     {
-        BehindClockInputs in{ 40.0, 26.5, 20.3, 5.0, 3.5, 2.0 };
-        check(behindClockShouldReseatBackward(in), "behind-clock: re-seats backward on a stranded refeed",
-              "fresh content ~20s behind a frozen clock, nothing presented for 5s -> must re-seat back");
-    }
+        const BufferedRange yt[] = { {0.00, 0.27}, {4.03, 43.83}, {45.30, 66.23} };
+        const unsigned n = 3;
+        const double gapJump = 0.5;
 
-    // Case 10 — ordinary late frame: newest arrival 0.1s behind the clock, presenting
-    // normally. Must NOT re-seat (late frames are simply dropped).
-    {
-        BehindClockInputs in{ 10.0, 9.95, 9.9, 0.05, 3.5, 2.0 };
-        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat for an ordinary late frame",
-              "a frame slightly behind the clock is normal; must not rewind playback");
-    }
+        // Case 15 — THE OBSERVED RUN-AWAY: clock about to pass the end of the last range.
+        double c15 = clampClockToBuffered(66.0, 66.5, yt, n, gapJump);
+        check(std::fabs(c15 - 66.23) < 1e-6, "buffered: clock holds at the end of its range",
+              "clock advanced past the end of the buffered range containing it (page sees currentTime outside buffered)");
 
-    // Case 11 — far behind but presentation still moving (last present 0.1s ago): decode
-    // catching up after a transient. Must NOT re-seat.
-    {
-        BehindClockInputs in{ 40.0, 39.9, 20.3, 0.1, 3.5, 2.0 };
-        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat while presentation moves",
-              "frames are still being presented; the behind arrivals are stragglers, not a stall");
-    }
+        // Case 16 — normal playback inside a range: unchanged.
+        double c16 = clampClockToBuffered(20.0, 20.02, yt, n, gapJump);
+        check(std::fabs(c16 - 20.02) < 1e-6, "buffered: normal advance inside a range is unchanged",
+              "clamp altered a clock that was well inside a buffered range");
 
-    // Case 12 — nothing arriving (-1): stalled but no content to re-seat onto. Must NOT.
-    {
-        BehindClockInputs in{ 40.0, 26.5, -1.0, 5.0, 3.5, 2.0 };
-        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat with no arrivals",
-              "no decoded content to jump to; hold and let the source append");
-    }
+        // Case 17 — start of stream inside the first (tiny) range: unchanged.
+        double c17 = clampClockToBuffered(0.0, 0.02, yt, n, gapJump);
+        check(std::fabs(c17 - 0.02) < 1e-6, "buffered: advance inside the first range is unchanged",
+              "clamp altered a clock inside [0, 0.27]");
 
-    // Case 13 — behind, stalled, but within the bridge (2.5s < 3.5s): normal stall-wait
-    // territory. Must NOT re-seat.
-    {
-        BehindClockInputs in{ 10.0, 9.0, 7.5, 5.0, 3.5, 2.0 };
-        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat within the bridge",
-              "a gap inside the bridge is handled by the existing stall/hold logic");
-    }
+        // Case 18 — large gap (43.83 -> 45.30, 1.47s > 0.5): hold at the range end; the page
+        // (YouTube's player) seeks over it, and seek() handles that.
+        double c18 = clampClockToBuffered(43.83, 43.9, yt, n, gapJump);
+        check(std::fabs(c18 - 43.83) < 1e-6, "buffered: holds at a large gap (page seeks over it)",
+              "clock crossed a large unbuffered gap on its own");
 
-    // Case 14 — stalled only briefly (1.0s < grace 2.0s). Must NOT re-seat yet.
-    {
-        BehindClockInputs in{ 40.0, 26.5, 20.3, 1.0, 3.5, 2.0 };
-        check(!behindClockShouldReseatBackward(in), "behind-clock: no re-seat before the grace window",
-              "stall shorter than the grace window; the source may still catch up");
+        // Case 19 — small gap (0.17s <= 0.5): jump to the next range start.
+        const BufferedRange small[] = { {4.03, 43.83}, {44.00, 66.23} };
+        double c19 = clampClockToBuffered(43.83, 43.9, small, 2, gapJump);
+        check(c19 >= 44.0 - 1e-6 && c19 <= 66.23, "buffered: jumps a small gap to the next range",
+              "clock stuck at a sub-0.5s gap that should be jumped");
+
+        // Case 20 — no ranges at all: hold (never advance into nothing).
+        double c20 = clampClockToBuffered(10.0, 10.5, yt, 0, gapJump);
+        check(c20 <= 10.0 + 1e-6, "buffered: no ranges -> hold",
+              "clock advanced with nothing buffered");
+
+        // Case 21 — re-seat targets must be inside a buffered range.
+        check(!bufferedContains(yt, n, 70.0), "buffered: re-seat target outside ranges is rejected",
+              "a re-seat target past the buffered end was accepted");
+        check(!bufferedContains(yt, n, 44.5), "buffered: re-seat target in a gap is rejected",
+              "a re-seat target inside an unbuffered gap was accepted");
+        check(bufferedContains(yt, n, 50.0), "buffered: re-seat target inside a range is accepted",
+              "a valid in-range re-seat target was rejected");
     }
 
     printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
