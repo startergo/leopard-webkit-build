@@ -433,6 +433,10 @@ phase4_cmake() {
     COMMON_FLAGS="$COMMON_FLAGS -D_LIBCPP_DISABLE_EXTERN_TEMPLATE"
     COMMON_FLAGS="$COMMON_FLAGS -DOS_OBJECT_USE_OBJC=0"
     COMMON_FLAGS="$COMMON_FLAGS -DNS_NONATOMIC_IOSONLY=nonatomic"
+    # [leopard] Activate the LEOPARD_WEBKIT-gated 10.6 compatibility layer (box-shadow
+    # SIGBUS guard, 10.7+/10.9+/10.11+ API avoidance, 10.6 threading primitives,
+    # AVFoundation/media exclusions, NSUnarchiver archive stubs). Spans JSC/WTF/WebCore/WebKitLegacy.
+    COMMON_FLAGS="$COMMON_FLAGS -DLEOPARD_WEBKIT"
     COMMON_FLAGS="$COMMON_FLAGS -DLEOPARD_WEBKIT"
     COMMON_FLAGS="$COMMON_FLAGS $FW_FLAGS"
     # [leopard] WebCore's 610 ANGLE/WebGL files (platform/graphics/angle/*.cpp,
@@ -1261,50 +1265,49 @@ phase8_package() {
     # [leopard] Pre-package undefined-symbol audit. The port links
     # -undefined dynamic_lookup (flat namespace), so the linker NEVER
     # reports missing symbols — they only surface as dyld aborts on the
-    # target ("Symbol not found: ..."). Cross-check every framework's
-    # undefined C++/C symbols against the symbols defined by the shipped
-    # set + the system frameworks; fail the package if anything our own
-    # code should provide is missing. (Would have caught both the
-    # FFmpegDirectPresentPipeline and ScaleRowDown2Box_AVX2 launch crashes.)
+    # target ("Symbol not found: ..."). Assert the WebCore/WTF-namespace
+    # undefineds are all defined by JSC+WebCore+WebKitLegacy (the class
+    # that shipped the FFmpegDirectPresentPipeline and
+    # ScaleRowDown2Box_AVX2 launch crashes). System frameworks are out of
+    # scope here by design.
     info "  Auditing undefined symbols across shipped frameworks..."
-    local AUDIT_FAIL=0
-    local FWDIRS="$BUILD_DIR/lib/JavaScriptCore.framework $BUILD_DIR/lib/WebCore.framework $BUILD_DIR/lib/WebKitLegacy.framework"
-    # All defined symbols across our frameworks (T/D/S/B) + system libs.
-    ( for fw in $FWDIRS; do
-        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
-        [ -n "$bin" ] && nm -gU "$bin" 2>/dev/null | awk '{print $NF}'
-      done
-      for sdklib in /usr/lib/libSystem.dylib /usr/lib/libobjc.A.dylib; do :; done
-    ) | sort -u > "$BUILD_DIR/audit-defined.txt"
-    for fw in $FWDIRS; do
-        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
-        [ -n "$bin" ] || continue
-        nm -u "$bin" 2>/dev/null | awk '$2=="U"{print $NF}' | grep -v "^_OBJC_CLASS" | grep -vE "^_(objc|OSL|dyld)" \
-            | while read -r sym; do
-                grep -qx "$sym" "$BUILD_DIR/audit-defined.txt" || echo "$sym"
-              done > "$BUILD_DIR/audit-missing.txt"
-        if [ -s "$BUILD_DIR/audit-missing.txt" ]; then
-            err "  UNDEFINED after our frameworks: $(basename $fw) needs $(wc -l < "$BUILD_DIR/audit-missing.txt" | tr -d ' ') symbols not defined by JSC/WebCore/WebKitLegacy (system libs excluded — verify before shipping):"
-            head -5 "$BUILD_DIR/audit-missing.txt" >&2
-            AUDIT_FAIL=1
-        fi
-    done
-    # The audit is informational-by-default: system frameworks (AppKit,
-    # CoreAudio, GStreamer runtime, libc...) legitimately satisfy most
-    # undefineds. Only our OWN WebCore namespace can be asserted hard:
-    nm -u "$BUILD_DIR/lib/WebCore.framework"/Versions/*/WebCore 2>/dev/null | awk '$2=="U"{print $NF}' | grep -E "^__ZN(7WebCore|3WTF)" | sort -u > "$BUILD_DIR/audit-webcore-own.txt"
-    for fw in $FWDIRS; do
-        bin=$(ls "$fw"/Versions/*/$(basename "$fw" .framework) 2>/dev/null | head -1)
-        [ -n "$bin" ] && nm -gU "$bin" 2>/dev/null | awk '{print $NF}'
-    done | sort -u > "$BUILD_DIR/audit-defined2.txt"
-    MISSED=$(comm -23 "$BUILD_DIR/audit-webcore-own.txt" "$BUILD_DIR/audit-defined2.txt" | head -5)
-    if [ -n "$MISSED" ]; then
-        err "  WebCore/WTF-namespace symbols undefined in our frameworks — WILL crash at dyld:"
-        comm -23 "$BUILD_DIR/audit-webcore-own.txt" "$BUILD_DIR/audit-defined2.txt" | head -5 >&2
-        err "  (most common cause: new source file never registered in cmake — clear stamps/cmake-configured AND stamps/post-cmake-fixed and rebuild)"
+    /usr/bin/python3 - "$BUILD_DIR" <<'AUDIT_EOF'
+import subprocess, sys, glob, re
+build = sys.argv[1]
+fw_bins = []
+for fw in ("JavaScriptCore", "WebCore", "WebKitLegacy"):
+    for bin in glob.glob(f"{build}/lib/{fw}.framework/Versions/*/{fw}"):
+        fw_bins.append(bin)
+defined = set()
+for bin in fw_bins:
+    out = subprocess.run(["nm", "-gU", bin], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if parts:
+            defined.add(parts[-1])
+missing = {}
+for bin in fw_bins:
+    out = subprocess.run(["nm", "-u", bin], capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1] == "U":
+            sym = parts[-1]
+            # Our own namespace only — system/GStreamer/ffmpeg live elsewhere.
+            if re.match(r"^__(ZN?(7WebCore|3WTF|6PAL|13JavaScriptCore)|_ZTVN?7WebCore)", sym) and sym not in defined:
+                missing.setdefault(sym, bin)
+if missing:
+    print("ERROR: WebCore/WTF-namespace symbols undefined in our frameworks — dyld will abort at launch:", file=sys.stderr)
+    for sym, bin in list(missing.items())[:10]:
+        print(f"  {sym}  (needed by {bin.rsplit('/',1)[-1]})", file=sys.stderr)
+    print("  Most common cause: new source file not registered in cmake — clear", file=sys.stderr)
+    print("  stamps/cmake-configured AND stamps/post-cmake-fixed and rebuild.", file=sys.stderr)
+    sys.exit(1)
+print("  Symbol audit passed (WebCore/WTF namespace complete).")
+AUDIT_EOF
+    if [ $? -ne 0 ]; then
+        err "  Symbol audit FAILED — refusing to package."
         exit 1
     fi
-    info "  Symbol audit passed (WebCore/WTF namespace complete)."
     local APP="$BUILD_DIR/WebKit.app"
     local FW_DIR="$APP/Contents/Frameworks/10.6"
     local MACOS_DIR="$APP/Contents/MacOS"
