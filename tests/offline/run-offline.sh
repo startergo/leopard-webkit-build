@@ -77,5 +77,27 @@ else
 fi
 echo
 
+# --- Test 3: audio decode + swresample -> s16 PCM vs golden ---
+echo "--- [3] audio decode + PCM (swresample) vs golden ---"
+ACLIP="$HERE/clips/testtone_opus.webm"; AGOLD="$HERE/golden/testtone_opus.s16le"
+if [ ! -f "$FF_LIB/libswresample.dylib" ]; then
+  echo "    (skip: no native libswresample at $FF_LIB)"
+elif [ ! -f "$ACLIP" ] || [ ! -f "$AGOLD" ]; then
+  echo "    (skip: missing audio clip/golden; regenerate with make-golden.sh)"
+else
+  if clang++ -std=c++17 -O2 -I"$FF_INC" "$HERE/ffmpeg_audio_probe.cpp" \
+       -L"$FF_LIB" -lavcodec -lavformat -lavutil -lswresample \
+       -o "$OUT/audio_probe" 2> "$OUT/audio_build.err"; then
+    if "$OUT/audio_probe" "$ACLIP" "$AGOLD" > "$OUT/audio.out" 2>&1; then
+      ok "audio decode+PCM matches golden"; sed 's/^/    /' "$OUT/audio.out"
+    else
+      no "audio decode+PCM mismatch:"; sed 's/^/    /' "$OUT/audio.out"
+    fi
+  else
+    no "audio probe failed to build:"; sed 's/^/    /' "$OUT/audio_build.err" | head -30
+  fi
+fi
+echo
+
 echo "== offline summary: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
