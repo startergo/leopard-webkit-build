@@ -35,6 +35,31 @@ struct ClockInputs {
 // chooseEffectiveClock: returns the clock the present loop should publish this tick.
 // pushFrameAccepts: whether pushFrame would accept a frame at framePts given the clock
 //                   (the ample cap). cap = 3.0 in the live code.
+//
+// audioMasterShouldReseatVideo: the AUDIO-MASTER gap decision (follow-up fix).
+//   When the audio renderer is the master clock, computeAndCacheEffectiveClock returns
+//   the audio position EARLY (MediaPlayerPrivateFFmpeg.cpp ~line 547) and the whole
+//   video present-clamp / re-seat path below is bypassed. On YouTube (audio+video SBs)
+//   a discontinuity strands the VIDEO timeline (displayed ~3s) behind a healthy decoded
+//   video frontier (~14s) while audio is the master; the video pushFrame cap keeps
+//   rejecting, the video present loop never re-seats, and when audio ALSO underruns the
+//   clock holds — permanent freeze (observed: RE-SEAT=0, REJECT cap>0, UNCONSUMED-ALARM
+//   still climbing even with the display-link re-seat built in, because this path never
+//   runs). The follow-up: while audio is master, if the video present pipeline is
+//   stranded beyond the bridge from a healthy decoded video frontier AND audio is not
+//   making progress (underrun / stalled), re-seat the video clock onto the video
+//   frontier (and the caller re-anchors the audio renderer to match) instead of holding.
+//   Must NOT fire when audio is advancing normally (audio stays master, video waits for
+//   it) or when there is no healthy video frontier to jump to.
+
+struct AudioMasterInputs {
+    double audioPosSec;      // m_audioRenderer->playbackPosition() (-1 if none)
+    bool   audioUnderrun;    // m_audioRenderer->isUnderrun()
+    bool   audioAdvancing;   // audioPos moved since the last tick (progress)
+    double displayedPts;     // video: last presented frame PTS
+    double videoFrontierPts; // video: queued or cap-rejected decoded frame PTS (-1 none)
+    double gapBridgeSec;     // kGapBridgeSec (3.5)
+};
 
 #if __has_include("pacing_logic.h")
   #include "pacing_logic.h"   // worker's fixed implementation (preferred)
@@ -54,6 +79,10 @@ struct ClockInputs {
   static bool pushFrameAccepts(double framePts, double clockSec) {
       return !(framePts > clockSec + 3.0);
   }
+  // REFERENCE (current behavior): the audio-master path NEVER re-seats video — it
+  // returns the audio position unconditionally. So this is always false, which is
+  // exactly the bug the audioMaster case below catches.
+  static bool audioMasterShouldReseatVideo(const AudioMasterInputs&) { return false; }
   #define IMPL "reference(buggy)"
 #endif
 
@@ -103,6 +132,49 @@ int main() {
         double c = chooseEffectiveClock(in);
         check(c <= 2.0 + 1e-6, "warmup: bounded to clockBase+warmup",
               "warmup clock exceeded the warmup window");
+    }
+
+    // ---- Audio-master follow-up (the YouTube freeze that survives the display-link fix) ----
+
+    // Case 5 — AUDIO-MASTER DEADLOCK: audio is master but underrunning / not advancing
+    // (its feed was stranded by the same discontinuity), while the VIDEO present pipeline
+    // sits at displayed=3.0s with a healthy decoded video frontier at 14.0s (> bridge).
+    // The video clock must be allowed to re-seat onto the video frontier; today the
+    // audio-master path returns early and never does -> permanent freeze.
+    {
+        AudioMasterInputs in{ /*audioPos*/ 3.2, /*underrun*/ true, /*advancing*/ false,
+                              /*displayed*/ 3.0, /*videoFrontier*/ 14.0, /*bridge*/ 3.5 };
+        check(audioMasterShouldReseatVideo(in), "audio-master: re-seats video on a stranded gap",
+              "audio is master and stalled, video frontier is 11s ahead -> must re-seat, but didn't");
+    }
+
+    // Case 6 — AUDIO ADVANCING: audio is master and making normal progress. Even if the
+    // video frontier is far ahead (parser runs ahead of playback is NORMAL), do NOT
+    // re-seat: audio stays master and video is paced to it.
+    {
+        AudioMasterInputs in{ /*audioPos*/ 8.0, /*underrun*/ false, /*advancing*/ true,
+                              /*displayed*/ 7.8, /*videoFrontier*/ 20.0, /*bridge*/ 3.5 };
+        check(!audioMasterShouldReseatVideo(in), "audio-master: no re-seat while audio advances",
+              "audio advancing normally must keep mastering; re-seat would skip video ahead");
+    }
+
+    // Case 7 — NO VIDEO FRONTIER: audio master and stalled, but there is no decoded video
+    // frontier beyond the bridge to jump to (frontier within the bridge of displayed).
+    // Must NOT re-seat (nothing to re-seat onto; hold and let the source append).
+    {
+        AudioMasterInputs in{ /*audioPos*/ 5.0, /*underrun*/ true, /*advancing*/ false,
+                              /*displayed*/ 5.0, /*videoFrontier*/ 6.0, /*bridge*/ 3.5 };
+        check(!audioMasterShouldReseatVideo(in), "audio-master: no re-seat without a frontier",
+              "video frontier within the bridge -> nothing to jump to; must hold");
+    }
+
+    // Case 8 — NO VIDEO FRONTIER AT ALL (-1): audio master, stalled, no decoded video
+    // frontier known. Must NOT re-seat.
+    {
+        AudioMasterInputs in{ /*audioPos*/ 5.0, /*underrun*/ true, /*advancing*/ false,
+                              /*displayed*/ 5.0, /*videoFrontier*/ -1.0, /*bridge*/ 3.5 };
+        check(!audioMasterShouldReseatVideo(in), "audio-master: no re-seat with no frontier (-1)",
+              "no decoded video frontier -> must hold");
     }
 
     printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
