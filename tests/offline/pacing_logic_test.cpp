@@ -80,6 +80,23 @@ struct AudioMasterInputs {
 
 struct BufferedRange { double start; double end; };
 
+// shouldDeferSampleHandoff / videoPumpDecision: PARSE-DECODE DECOUPLING (4th follow-up).
+//   With the buffered clamp deployed, YouTube plays ~3s then holds forever. Instrumented run:
+//   WebCore drops nothing (0 append-window / need-RAP / discontinuity drops), but we never hand it
+//   the samples: audio SB holds [0-6.23] = clock 1.23 + kDeferredWindowSeconds (5s) with 34,057
+//   parsed audio samples parked in m_deferredSamples; video SB holds [0-3.23] (97 samples) because
+//   video is parsed AND decoded AND presented in one demuxer loop, and the present cap (+3s) makes
+//   each far frame wait up to 500ms, so parsing (and the WebCore hand-off) crawls just ahead of the
+//   clock. The page-visible buffered range therefore follows the clock, the clock is (correctly)
+//   clamped to it, and nothing advances. Real MSE: parse promptly, put EVERY sample in the sample
+//   map, decode as a separate paced consumer.
+//   shouldDeferSampleHandoff must always be false. videoPumpDecision is the paced decode gate for a
+//   compressed-packet FIFO (mirror of audioPumpGate): Drop if the head is more than staleSec behind
+//   the clock; Wait if it is more than leadSec ahead of the clock or the decoded-frame queue is full;
+//   else Decode.
+
+enum class VideoPumpDecision { Decode, Wait, Drop };
+
 #if __has_include("pacing_logic.h")
   #include "pacing_logic.h"   // worker's fixed implementation (preferred)
   #define IMPL "worker"
@@ -105,6 +122,10 @@ struct BufferedRange { double start; double end; };
   // REFERENCE (current behavior): the clock ignores the element-visible buffered ranges.
   template<typename R> static double clampClockToBuffered(double, double proposed, const R*, unsigned, double) { return proposed; }
   template<typename R> static bool bufferedContains(const R*, unsigned, double) { return true; }
+  // REFERENCE (current behavior): samples > clock+5s are withheld from WebCore; video decode is
+  // inline (no gate: every packet is decoded as soon as it is parsed).
+  static bool shouldDeferSampleHandoff(double samplePts, double clockSec) { return clockSec >= 0 && samplePts > clockSec + 5.0; }
+  template<typename D> static D videoPumpDecision(double, double, unsigned, unsigned, double, double) { return D::Decode; }
   #define IMPL "reference(buggy)"
 #endif
 
@@ -244,6 +265,32 @@ int main() {
               "a re-seat target inside an unbuffered gap was accepted");
         check(bufferedContains(yt, n, 50.0), "buffered: re-seat target inside a range is accepted",
               "a valid in-range re-seat target was rejected");
+    }
+
+    // ---- Parse/decode decoupling ----
+    {
+        // Case 22 — hand every parsed sample to WebCore immediately, near or far.
+        check(!shouldDeferSampleHandoff(57.355, 1.231), "handoff: far-future sample is NOT deferred",
+              "a parsed sample 56s ahead was withheld from WebCore (page-visible buffered then follows the clock)");
+        check(!shouldDeferSampleHandoff(1.3, 1.231), "handoff: near sample is NOT deferred",
+              "a parsed sample near the clock was withheld");
+
+        const double lead = 2.0, stale = 0.5; const unsigned cap = 8;
+        // Case 23 — head just ahead of the clock, room in the queue: decode.
+        check(videoPumpDecision<VideoPumpDecision>(1.5, 1.23, 2, cap, lead, stale) == VideoPumpDecision::Decode,
+              "video pump: decode a packet just ahead of the clock", "should decode");
+        // Case 24 — head far ahead (beyond lead): wait (stay compressed in the FIFO).
+        check(videoPumpDecision<VideoPumpDecision>(5.0, 1.23, 2, cap, lead, stale) == VideoPumpDecision::Wait,
+              "video pump: wait on a packet beyond the decode lead", "far-ahead packets must stay compressed, not be decoded and dropped");
+        // Case 25 — head well behind the clock: drop undecoded.
+        check(videoPumpDecision<VideoPumpDecision>(0.5, 1.23, 2, cap, lead, stale) == VideoPumpDecision::Drop,
+              "video pump: drop a packet far behind the clock", "stale packets must be dropped undecoded");
+        // Case 26 — decoded-frame queue full: wait even if the head is due.
+        check(videoPumpDecision<VideoPumpDecision>(1.4, 1.23, cap, cap, lead, stale) == VideoPumpDecision::Wait,
+              "video pump: wait while the decoded queue is full", "must not decode into a full present queue");
+        // Case 27 — head slightly behind (within staleSec): still decode.
+        check(videoPumpDecision<VideoPumpDecision>(1.1, 1.23, 2, cap, lead, stale) == VideoPumpDecision::Decode,
+              "video pump: decode a packet slightly behind the clock", "a slightly late packet should still be decoded");
     }
 
     printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
