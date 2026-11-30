@@ -254,7 +254,9 @@ def create_with_retry(client, **kwargs):
     if _KEY["client"] is None:
         _KEY["client"] = client
     delay = 5
-    for attempt in range(12):
+    attempt = -1
+    while True:
+        attempt += 1
         try:
             return _KEY["client"].messages.create(**kwargs)
         except Exception as e:  # noqa: BLE001  (rate limits, overload, network)
@@ -281,6 +283,13 @@ def create_with_retry(client, **kwargs):
                     if _KEY["i"]:          # back to the first key once its window has reset
                         _KEY["i"], _KEY["client"] = 0, llm_client.get_client(0)
                     continue
+            # Z.AI 1302 / HTTP 429 = request-rate limit (e.g. two workers in parallel): transient,
+            # wait it out instead of burning the attempt budget (and never end the task over it).
+            if "1302" in msg or getattr(e, "status_code", None) == 429 or "rate_limit" in msg.lower():
+                print(f"  rate limited (1302/429); waiting {delay}s", flush=True)
+                time.sleep(delay)
+                delay = min(delay * 2, 120)
+                continue
             if attempt == 11:
                 raise
             print(f"  API error ({type(e).__name__}: {str(e)[:160]}); retry in {delay}s", flush=True)
@@ -334,15 +343,27 @@ def main():
 
     gen = llm_client.generation_kwargs(args.max_tokens)
     last_sig, repeats = None, 0
+    empty_finals = 0
     for turn in range(1, args.max_turns + 1):
         compact(messages)
         resp = create_with_retry(client, model=model, system=system, messages=messages, tools=TOOLS, **gen)
         content = [block_to_dict(b) for b in resp.content]
+        if not content:  # an empty assistant turn would make the next request invalid
+            content = [{"type": "text", "text": "(no output)"}]
         messages.append({"role": "assistant", "content": content})
         text = "".join(b.get("text", "") for b in content if b.get("type") == "text").strip()
         if text:
             log(logf, f"turn {turn} says: {text[:600]}")
         calls = [b for b in content if b.get("type") == "tool_use"]
+        if not calls and len(text) < 200 and empty_finals < 3:
+            # An empty / near-empty answer without tool calls is not a report (seen after API
+            # rate-limit retries): ask the model to continue instead of ending the task.
+            empty_finals += 1
+            log(logf, f"turn {turn}: empty answer without tool calls ({len(text)} chars) - nudging to continue [{empty_finals}/3]")
+            messages.append({"role": "user", "content": "Your last reply contained no tool call and no report. "
+                             "You have not finished: continue the task with your tools (run the gate, edit, commit). "
+                             "Only when the task is complete, reply without a tool call with your full final report."})
+            continue
         if not calls:
             (worktree / "agent_report.md").write_text(text + "\n")
             log(logf, f"finished after {turn} turns; report in agent_report.md")
