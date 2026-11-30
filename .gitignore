@@ -19,8 +19,13 @@ downloads/patches-602/
 # SDKs — submodule tracked, symlinks ignored
 sdk/MacOSX10.6.sdk
 
+# WebKit worktrees under sources_610/wt/* — full checkouts used as scratch; also keeps
+# Serena's .gitignore discovery walk (and its index) out of them
+sources_610/wt
+
 # IDE / tooling
 .claude/
+.serena/
 .agora-code/
 .agents/skills/
 agents/skills/test-skill2/
@@ -47,3 +52,6 @@ WebKit-610-deployed-vm.tar
 /security/
 /archive/
 patches-610/overlay/leopard_missing_symbols.cpp
+
+# host JavaScriptCore test-shell build outputs
+build-jsc-host/out*/
