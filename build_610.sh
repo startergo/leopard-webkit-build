@@ -109,7 +109,7 @@ phase0_prerequisites() {
     ok "10.6 SDK: $SDK_DIR"
 
     # 605 source
-    if [ ! -d "$SOURCE_DIR/.git" ]; then
+    if [ ! -e "$SOURCE_DIR/.git" ]; then
         err "605 source not found at $SOURCE_DIR. Clone with:"
         err "  git clone --depth 1 -b safari-610.1.15-branch \\"
         err "    https://github.com/WebKit/WebKit.git $SOURCE_DIR"
@@ -414,7 +414,7 @@ phase4_cmake() {
     if [ -f "$stamp" ] && [ -f "$BUILD_DIR/build.ninja" ] && ! $CLEAN; then
         info "CMake: already configured"; return 0
     fi
-    rm -f "$stamp"
+    rm -f "$stamp" "$STAMP_DIR/post-cmake-fixed"  # new build.ninja needs the post-cmake fixups again
     info "Phase 4: CMake configure (ENABLE_WEBKIT=OFF — WK2 tree skipped)..."
 
     local FW_SUBPATHS=(
@@ -562,7 +562,7 @@ phase4_cmake() {
         -DENABLE_SUBTLE_CRYPTO=OFF -DENABLE_WEB_CRYPTO=OFF \
         -DENABLE_GEOLOCATION=ON -DENABLE_INDEXED_DATABASE=ON -DENABLE_3D_TRANSFORMS=ON \
         -DENABLE_SERVICE_CONTROLS=OFF -DENABLE_TELEPHONE_NUMBER_DETECTION=OFF \
-        -DENABLE_LEGACY_ENCRYPTED_MEDIA=OFF -DENABLE_MEDIA_SOURCE=ON -DLEOPARD_GSTREAMER=OFF -DUSE_GSTREAMER_GL=OFF \
+        -DENABLE_LEGACY_ENCRYPTED_MEDIA=OFF -DENABLE_MEDIA_SOURCE=ON -DLEOPARD_GSTREAMER=OFF -DUSE_GSTREAMER_GL=OFF -DLEOPARD_LIBWEBP_DIST="$PROJECT_ROOT/dist/libwebp-1.6.0" -DFFMPEG_106_DIST="$PROJECT_ROOT/dist/ffmpeg-4-x86_64" \
         -DENABLE_ACCELERATED_2D_CANVAS=OFF -DENABLE_CONTENT_FILTERING=OFF \
         -DENABLE_ACCESSIBILITY=ON \
         "$SOURCE_DIR" 2>&1 | tee "$BUILD_DIR/cmake-configure.log"
