@@ -1,0 +1,12 @@
+<!doctype html><script src="_check.js"></script><script>watchdog("60-importmap-basic");</script>
+<script type="importmap">{ "imports": { "foo": "./mods/foo.js", "lib/": "./mods/lib/" } }</script>
+<script type="module">
+import foo from "foo";
+import { bar } from "lib/bar.js";
+check("static bare", foo, "foo");
+check("prefix lib/", bar, "bar");
+import("foo").then(function (m) { check("dynamic bare", m.default, "foo"); })
+  .then(function () { return import("not-mapped").then(function () { check("unmapped", "resolved", "TypeError"); },
+                                                       function (e) { check("unmapped", e instanceof TypeError ? "TypeError" : String(e), "TypeError"); }); })
+  .then(function () { finish("60-importmap-basic"); }, function (e) { check("chain", String(e), "ok"); finish("60-importmap-basic"); });
+</script>

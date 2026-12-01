@@ -412,7 +412,12 @@ EHTYPE_EOF
 phase4_cmake() {
     local stamp="$STAMP_DIR/cmake-configured"
     if [ -f "$stamp" ] && [ -f "$BUILD_DIR/build.ninja" ] && ! $CLEAN; then
-        info "CMake: already configured"; return 0
+        # Re-configure when a source list / cmake file changed since (e.g. a merge added new .cpp files);
+        # the live RERUN_CMAKE rule is neutered in phase 5, so ninja can't do it by itself.
+        local changed
+        changed="$(find "$SOURCE_DIR/Source" -maxdepth 3 \( -name 'Sources*.txt' -o -name 'CMakeLists.txt' -o -name '*.cmake' \) -newer "$stamp" -print 2>/dev/null | head -1)"
+        if [ -z "$changed" ]; then info "CMake: already configured"; return 0; fi
+        info "CMake: ${changed#$SOURCE_DIR/} changed since last configure -> re-running"
     fi
     rm -f "$stamp" "$STAMP_DIR/post-cmake-fixed"  # new build.ninja needs the post-cmake fixups again
     info "Phase 4: CMake configure (ENABLE_WEBKIT=OFF — WK2 tree skipped)..."

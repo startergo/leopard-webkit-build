@@ -1,6 +1,7 @@
 // webprobe: headless-ish WebKitLegacy page probe for Snow Leopard (run with DYLD_FRAMEWORK_PATH=<our frameworks>).
 // usage: webprobe <url-or-file> [js-expression] [timeout-seconds]
-// Loads the page in an offscreen WebView, waits for load (or timeout), evaluates the JS expression
+// Loads the page in an offscreen WebView, waits for load (or timeout), evaluates the JS expression (polling while it
+// is empty/undefined, for async module results)
 // (default: a JSON summary of stylesheets/rules/errors) and prints the result to stdout.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
@@ -30,7 +31,14 @@ int main(int argc, char **argv) {
     while (!gDone && [end timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
     NSDate *settle = [NSDate dateWithTimeIntervalSinceNow:2];
     while ([settle timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    // Async results (module scripts, dynamic import()): poll until the expression is non-empty and not
+    // "undefined", for up to another <timeout> seconds.
     NSString *out = [wv stringByEvaluatingJavaScriptFromString:js];
+    NSDate *pollEnd = [NSDate dateWithTimeIntervalSinceNow:timeout];
+    while ((!out || [out length] == 0 || [out isEqualToString:@"undefined"]) && [pollEnd timeIntervalSinceNow] > 0) {
+      [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.2]];
+      out = [wv stringByEvaluatingJavaScriptFromString:js];
+    }
     printf("%s\n", [out UTF8String] ?: "(null)");
     if (!gDone) fprintf(stderr, "timeout after %.0fs (result taken anyway)\n", timeout);
   }

@@ -2,15 +2,18 @@
 # Offline WebCore gate: build a sources_610 worktree into its own browser build dir, deploy the
 # frameworks to the 10.6 test machine and run self-checking pages there with tools/webprobe
 # (an offscreen WebView driven over SSH; no GUI interaction, no installation).
-#   tests/offline/run-webcore-gate.sh <worktree> [--no-build] [--only PATTERN] [--host slmacpro]
+#   tests/offline/run-webcore-gate.sh <worktree> [--no-build] [--only PATTERN] [--host slmacpro] [--suite css|js|all]
 # Suites: tests/offline/webcore/css/[0-9]*.html (each sets window.RESULT = "PASS name" | "FAIL ...")
 #         tests/offline/webcore/github/index.html (GitHub CSS snapshot: per-sheet style-rule counts must
 #         reach 90% of oracle-counts.json, which was recorded with modern WebKit).
+#   --suite js: tests/offline/webcore/js/[0-9]*.html served over HTTP from the test machine
+#         (python SimpleHTTPServer on 127.0.0.1:8642, needed for module scripts / import maps).
+#   Default suite: css (css pages + github snapshot). --suite all runs both.
 # Exit: 0 all pass, 1 failures, 2 build/deploy failure.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
-SRC=""; BUILD=1; ONLY=""; HOST="${WK_TEST_HOST:-slmacpro}"
-while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=0; shift;; --only) ONLY="$2"; shift 2;; --host) HOST="$2"; shift 2;; *) SRC="$1"; shift;; esac; done
+SRC=""; BUILD=1; ONLY=""; HOST="${WK_TEST_HOST:-slmacpro}"; SUITE=css; PORT=8642
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=0; shift;; --only) ONLY="$2"; shift 2;; --host) HOST="$2"; shift 2;; --suite) SUITE="$2"; shift 2;; *) SRC="$1"; shift;; esac; done
 [ -n "$SRC" ] || { echo "usage: $0 <worktree> [--no-build] [--only PAT]"; exit 2; }
 SRC="$(cd "$SRC" && pwd)"; NAME="$(basename "$SRC")"; [ "$SRC" = "$ROOT/sources_610" ] && NAME=main
 OUT="$ROOT/build-610-$NAME"; [ $NAME = main ] && OUT="$ROOT/build-610"
@@ -31,11 +34,22 @@ if [ $BUILD = 1 ]; then
 fi
 [ -d "$FW" ] || { echo "no frameworks at $FW (build first)"; exit 2; }
 echo "=== deploying frameworks to $HOST:$RFW"
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $REMOTE/github" || { echo "cannot reach $HOST"; exit 2; }
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $REMOTE/github $REMOTE/js" || { echo "cannot reach $HOST"; exit 2; }
 rsync -a --delete "$FW/" "$HOST:$RFW/" && rsync -a "$HERE/webcore/css/" "$HOST:$REMOTE/css/" && rsync -a "$HERE/webcore/github/" "$HOST:$REMOTE/github/" \
+  && rsync -a --delete "$HERE/webcore/js/" "$HOST:$REMOTE/js/" \
   && rsync -a "$HERE/webcore/webprobe" "$HOST:$REMOTE/webprobe" || { echo "deploy failed"; exit 2; }
 RUN="cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 60; exec @ARGV' ./webprobe"
 fails=0; ran=0
+if [ "$SUITE" = js ] || [ "$SUITE" = all ]; then
+  ssh -o BatchMode=yes "$HOST" "cd $REMOTE && (python -m SimpleHTTPServer $PORT > /tmp/wkgate-http.log 2>&1 & echo \$! > /tmp/wkgate-http.pid); sleep 1"
+  for t in "$HERE"/webcore/js/[0-9]*.html; do
+    b="$(basename "$t" .html)"; [ -n "$ONLY" ] && [[ "$b" != *$ONLY* ]] && continue; ran=$((ran+1))
+    r="$(ssh -o BatchMode=yes "$HOST" "$RUN http://127.0.0.1:$PORT/js/$b.html window.RESULT 20 2>/dev/null")"
+    case "$r" in "PASS "*) echo "PASS $b";; *) echo "FAIL $b: ${r:-<no result / crash>}" | cut -c1-600; fails=$((fails+1));; esac
+  done
+  ssh -o BatchMode=yes "$HOST" 'kill $(cat /tmp/wkgate-http.pid) 2>/dev/null; rm -f /tmp/wkgate-http.pid'
+fi
+[ "$SUITE" = js ] && { echo "== webcore gate ($NAME, js): $((ran-fails))/$ran passed"; [ $fails = 0 ]; exit $?; }
 for t in "$HERE"/webcore/css/[0-9]*.html; do
   b="$(basename "$t" .html)"; [ -n "$ONLY" ] && [[ "$b" != *$ONLY* ]] && continue; ran=$((ran+1))
   r="$(ssh -o BatchMode=yes "$HOST" "$RUN $REMOTE/css/$b.html window.RESULT 20 2>/dev/null")"
