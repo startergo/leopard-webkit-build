@@ -1,0 +1,2474 @@
+diff --git a/Source/JavaScriptCore/API/JSAPIGlobalObject.mm b/Source/JavaScriptCore/API/JSAPIGlobalObject.mm
+index 6df903f597c9d..072efc9fb300f 100644
+--- a/Source/JavaScriptCore/API/JSAPIGlobalObject.mm
++++ b/Source/JavaScriptCore/API/JSAPIGlobalObject.mm
+@@ -146,8 +146,8 @@
+         return promise->rejectWithCaughtException(globalObject, scope);
+     };
+ 
+-    auto import = [&] (URL& url, JSValue parameters) {
+-        auto result = importModule(globalObject, Identifier::fromString(vm, url.string()), parameters, jsUndefined());
++    auto import = [&] (const String& specifier, JSValue parameters) {
++        auto result = importModule(globalObject, Identifier::fromString(vm, specifier), jsString(vm, sourceOrigin.url().string()), parameters, jsUndefined());
+         RETURN_IF_EXCEPTION(scope, reject(scope));
+         return result;
+     };
+@@ -155,24 +155,15 @@
+     auto specifier = specifierValue->value(globalObject);
+     RETURN_IF_EXCEPTION(scope, reject(scope));
+ 
+-    auto result = computeValidImportSpecifier(sourceOrigin.url(), specifier);
+-    if (result) {
+-        auto assertions = JSC::retrieveAssertionsFromDynamicImportOptions(globalObject, parameters, { vm.propertyNames->type.impl() });
+-        RETURN_IF_EXCEPTION(scope, reject(scope));
+-        parameters = jsUndefined();
+-        if (!assertions.isEmpty()) {
+-            if (std::optional<ScriptFetchParameters::Type> type = ScriptFetchParameters::parseType(assertions.get(vm.propertyNames->type.impl())))
+-                parameters = JSScriptFetchParameters::create(vm, ScriptFetchParameters::create(type.value()));
+-        }
+-
+-        return import(result.value(), parameters);
++    auto assertions = JSC::retrieveAssertionsFromDynamicImportOptions(globalObject, parameters, { vm.propertyNames->type.impl() });
++    RETURN_IF_EXCEPTION(scope, reject(scope));
++    parameters = jsUndefined();
++    if (!assertions.isEmpty()) {
++        if (std::optional<ScriptFetchParameters::Type> type = ScriptFetchParameters::parseType(assertions.get(vm.propertyNames->type.impl())))
++            parameters = JSScriptFetchParameters::create(vm, ScriptFetchParameters::create(type.value()));
+     }
+-    scope.release();
+-    auto* promise = JSInternalPromise::create(vm, globalObject->internalPromiseStructure());
+-    // FIXME: We could have error since any JS call can throw stack-overflow errors.
+-    // https://bugs.webkit.org/show_bug.cgi?id=203402
+-    promise->reject(globalObject, createError(globalObject, result.error()));
+-    return promise;
++
++    return import(specifier, parameters);
+ }
+ 
+ JSInternalPromise* JSAPIGlobalObject::moduleLoaderFetch(JSGlobalObject* globalObject, JSModuleLoader*, JSValue key, JSValue, JSValue)
+@@ -287,7 +278,7 @@
+     auto scope = DECLARE_THROW_SCOPE(vm);
+ 
+     Identifier key = Identifier::fromString(vm, String { [[script sourceURL] absoluteString] });
+-    JSInternalPromise* promise = importModule(this, key, jsUndefined(), jsUndefined());
++    JSInternalPromise* promise = importModule(this, key, jsUndefined(), jsUndefined(), jsUndefined());
+     RETURN_IF_EXCEPTION(scope, { });
+     auto* result = JSPromise::create(vm, this->promiseStructure());
+     result->resolve(this, promise);
+diff --git a/Source/JavaScriptCore/CMakeLists.txt b/Source/JavaScriptCore/CMakeLists.txt
+index 0fbcb744b43c8..2c416df995671 100644
+--- a/Source/JavaScriptCore/CMakeLists.txt
++++ b/Source/JavaScriptCore/CMakeLists.txt
+@@ -1031,6 +1031,7 @@ set(JavaScriptCore_PRIVATE_FRAMEWORK_HEADERS
+     runtime/Identifier.h
+     runtime/IdentifierInlines.h
+     runtime/ImplementationVisibility.h
++    runtime/ImportMap.h
+     runtime/IndexingHeader.h
+     runtime/IndexingHeaderInlines.h
+     runtime/IndexingType.h
+diff --git a/Source/JavaScriptCore/Sources.txt b/Source/JavaScriptCore/Sources.txt
+index 7d970889f61f6..3f9d068a73177 100644
+--- a/Source/JavaScriptCore/Sources.txt
++++ b/Source/JavaScriptCore/Sources.txt
+@@ -832,6 +832,7 @@ runtime/GetterSetter.cpp
+ runtime/GlobalExecutable.cpp
+ runtime/HashMapImpl.cpp
+ runtime/Identifier.cpp
++runtime/ImportMap.cpp
+ runtime/IndexingType.cpp
+ runtime/IndirectEvalExecutable.cpp
+ runtime/InitializeThreading.cpp
+diff --git a/Source/JavaScriptCore/builtins/BuiltinNames.h b/Source/JavaScriptCore/builtins/BuiltinNames.h
+index 9d71961f370ca..369d865f4ed6d 100644
+--- a/Source/JavaScriptCore/builtins/BuiltinNames.h
++++ b/Source/JavaScriptCore/builtins/BuiltinNames.h
+@@ -121,6 +121,7 @@ namespace JSC {
+     macro(asyncGeneratorQueueItemNext) \
+     macro(dateTimeFormat) \
+     macro(this) \
++    macro(importMapStatus) \
+     macro(importInRealm) \
+     macro(evalInRealm) \
+     macro(moveFunctionToRealm) \
+diff --git a/Source/JavaScriptCore/builtins/ModuleLoader.js b/Source/JavaScriptCore/builtins/ModuleLoader.js
+index 084cd51f3462b..789c86715a298 100644
+--- a/Source/JavaScriptCore/builtins/ModuleLoader.js
++++ b/Source/JavaScriptCore/builtins/ModuleLoader.js
+@@ -378,15 +378,13 @@ function provideFetch(key, value)
+ }
+ 
+ @visibility=PrivateRecursive
+-async function loadModule(moduleName, parameters, fetcher)
++async function loadModule(key, parameters, fetcher)
+ {
+     "use strict";
+ 
+-    // Loader.resolve hook point.
+-    // resolve: moduleName => Promise(moduleKey)
+-    // Take the name and resolve it to the unique identifier for the resource location.
+-    // For example, take the "jquery" and return the URL for the resource.
+-    var key = this.resolve(moduleName, @undefined, fetcher);
++    var importMap = @importMapStatus();
++    if (importMap)
++        await importMap;
+     var entry = await this.requestSatisfy(this.ensureRegistered(key), parameters, fetcher, new @Set);
+     return entry.key;
+ }
+@@ -409,15 +407,23 @@ async function loadAndEvaluateModule(moduleName, parameters, fetcher)
+ {
+     "use strict";
+ 
+-    var key = await this.loadModule(moduleName, parameters, fetcher);
++    var importMap = @importMapStatus();
++    if (importMap)
++        await importMap;
++    var key = this.resolve(moduleName, @undefined, fetcher);
++    key = await this.loadModule(key, parameters, fetcher);
+     return await this.linkAndEvaluateModule(key, fetcher);
+ }
+ 
+ @visibility=PrivateRecursive
+-async function requestImportModule(key, parameters, fetcher)
++async function requestImportModule(moduleName, referrer, parameters, fetcher)
+ {
+     "use strict";
+ 
++    var importMap = @importMapStatus();
++    if (importMap)
++        await importMap;
++    var key = this.resolve(moduleName, referrer, fetcher);
+     var entry = await this.requestSatisfy(this.ensureRegistered(key), parameters, fetcher, new @Set);
+     await this.linkAndEvaluateModule(entry.key, fetcher);
+     return this.getModuleNamespaceObject(entry.module);
+diff --git a/Source/JavaScriptCore/bytecode/LinkTimeConstant.h b/Source/JavaScriptCore/bytecode/LinkTimeConstant.h
+index 38da5a23ae0f0..d4590a7232fc4 100644
+--- a/Source/JavaScriptCore/bytecode/LinkTimeConstant.h
++++ b/Source/JavaScriptCore/bytecode/LinkTimeConstant.h
+@@ -80,6 +80,7 @@ class JSGlobalObject;
+     v(Set, nullptr) \
+     v(Map, nullptr) \
+     v(thisTimeValue, nullptr) \
++    v(importMapStatus, nullptr) \
+     v(importInRealm, nullptr) \
+     v(evalInRealm, nullptr) \
+     v(moveFunctionToRealm, nullptr) \
+diff --git a/Source/JavaScriptCore/jsc.cpp b/Source/JavaScriptCore/jsc.cpp
+index ecdfe2cc7592f..fdb72aed67b3d 100644
+--- a/Source/JavaScriptCore/jsc.cpp
++++ b/Source/JavaScriptCore/jsc.cpp
+@@ -909,14 +909,6 @@ JSInternalPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* global
+     if (!referrer.isLocalFile())
+         RELEASE_AND_RETURN(scope, rejectWithError(createError(globalObject, makeString("Could not resolve the referrer's path '", referrer.string(), "', while trying to resolve module '", specifier, "'."))));
+ 
+-    bool specifierIsAbsolute = isAbsolutePath(specifier);
+-    if (!specifierIsAbsolute && !isDottedRelativePath(specifier))
+-        RELEASE_AND_RETURN(scope, rejectWithError(createTypeError(globalObject, makeString("Module specifier, '"_s, specifier, "' is not absolute and does not start with \"./\" or \"../\". Referenced from: "_s, referrer.fileSystemPath()))));
+-
+-    auto moduleURL = specifierIsAbsolute ? URL::fileURLWithFileSystemPath(specifier) : URL(referrer, specifier);
+-    if (!moduleURL.isLocalFile())
+-        RELEASE_AND_RETURN(scope, rejectWithError(createError(globalObject, makeString("Module url, '", moduleURL.string(), "' does not map to a local file."))));
+-
+     auto assertions = JSC::retrieveAssertionsFromDynamicImportOptions(globalObject, parameters, { vm.propertyNames->type.impl() });
+     RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(globalObject, scope));
+ 
+@@ -926,7 +918,7 @@ JSInternalPromise* GlobalObject::moduleLoaderImportModule(JSGlobalObject* global
+             parameters = JSScriptFetchParameters::create(vm, ScriptFetchParameters::create(type.value()));
+     }
+ 
+-    auto result = JSC::importModule(globalObject, Identifier::fromString(vm, moduleURL.string()), parameters, jsUndefined());
++    auto result = JSC::importModule(globalObject, Identifier::fromString(vm, specifier), jsString(vm, referrer.string()), parameters, jsUndefined());
+     RETURN_IF_EXCEPTION(scope, promise->rejectWithCaughtException(globalObject, scope));
+ 
+     return result;
+diff --git a/Source/JavaScriptCore/parser/SourceProvider.h b/Source/JavaScriptCore/parser/SourceProvider.h
+index ede2058065301..2a7b8e21f7b93 100644
+--- a/Source/JavaScriptCore/parser/SourceProvider.h
++++ b/Source/JavaScriptCore/parser/SourceProvider.h
+@@ -46,6 +46,7 @@ class UnlinkedFunctionCodeBlock;
+         Module,
+         WebAssembly,
+         JSON,
++        ImportMap,
+     };
+ 
+     using BytecodeCacheGenerator = Function<RefPtr<CachedBytecode>()>;
+diff --git a/Source/JavaScriptCore/runtime/Completion.cpp b/Source/JavaScriptCore/runtime/Completion.cpp
+index c9890ff07a096..8cd8cb51ceff6 100644
+--- a/Source/JavaScriptCore/runtime/Completion.cpp
++++ b/Source/JavaScriptCore/runtime/Completion.cpp
+@@ -220,14 +220,14 @@ JSInternalPromise* loadAndEvaluateModule(JSGlobalObject* globalObject, const Sou
+     RELEASE_AND_RETURN(scope, globalObject->moduleLoader()->loadAndEvaluateModule(globalObject, key, jsUndefined(), scriptFetcher));
+ }
+ 
+-JSInternalPromise* loadModule(JSGlobalObject* globalObject, const String& moduleName, JSValue parameters, JSValue scriptFetcher)
++JSInternalPromise* loadModule(JSGlobalObject* globalObject, const Identifier& moduleKey, JSValue parameters, JSValue scriptFetcher)
+ {
+     VM& vm = globalObject->vm();
+     JSLockHolder lock(vm);
+     RELEASE_ASSERT(vm.atomStringTable() == Thread::current().atomStringTable());
+     RELEASE_ASSERT(!vm.isCollectorBusyOnCurrentThread());
+ 
+-    return globalObject->moduleLoader()->loadModule(globalObject, identifierToJSValue(vm, Identifier::fromString(vm, moduleName)), parameters, scriptFetcher);
++    return globalObject->moduleLoader()->loadModule(globalObject, identifierToJSValue(vm, moduleKey), parameters, scriptFetcher);
+ }
+ 
+ JSInternalPromise* loadModule(JSGlobalObject* globalObject, const SourceCode& source, JSValue scriptFetcher)
+@@ -257,14 +257,14 @@ JSValue linkAndEvaluateModule(JSGlobalObject* globalObject, const Identifier& mo
+     return globalObject->moduleLoader()->linkAndEvaluateModule(globalObject, identifierToJSValue(vm, moduleKey), scriptFetcher);
+ }
+ 
+-JSInternalPromise* importModule(JSGlobalObject* globalObject, const Identifier& moduleKey, JSValue parameters, JSValue scriptFetcher)
++JSInternalPromise* importModule(JSGlobalObject* globalObject, const Identifier& moduleName, JSValue referrer, JSValue parameters, JSValue scriptFetcher)
+ {
+     VM& vm = globalObject->vm();
+     JSLockHolder lock(vm);
+     RELEASE_ASSERT(vm.atomStringTable() == Thread::current().atomStringTable());
+     RELEASE_ASSERT(!vm.isCollectorBusyOnCurrentThread());
+ 
+-    return globalObject->moduleLoader()->requestImportModule(globalObject, moduleKey, parameters, scriptFetcher);
++    return globalObject->moduleLoader()->requestImportModule(globalObject, moduleName, referrer, parameters, scriptFetcher);
+ }
+ 
+ HashMap<RefPtr<UniquedStringImpl>, String> retrieveAssertionsFromDynamicImportOptions(JSGlobalObject* globalObject, JSValue options, const Vector<RefPtr<UniquedStringImpl>>& supportedAssertions)
+diff --git a/Source/JavaScriptCore/runtime/Completion.h b/Source/JavaScriptCore/runtime/Completion.h
+index ff3fed3492a61..0473480830398 100644
+--- a/Source/JavaScriptCore/runtime/Completion.h
++++ b/Source/JavaScriptCore/runtime/Completion.h
+@@ -70,13 +70,13 @@ JS_EXPORT_PRIVATE JSInternalPromise* loadAndEvaluateModule(JSGlobalObject*, cons
+ JS_EXPORT_PRIVATE JSInternalPromise* loadAndEvaluateModule(JSGlobalObject*, const SourceCode&, JSValue scriptFetcher);
+ 
+ // Fetch the module source, and instantiate the module record.
+-JS_EXPORT_PRIVATE JSInternalPromise* loadModule(JSGlobalObject*, const String& moduleName, JSValue parameters, JSValue scriptFetcher);
++JS_EXPORT_PRIVATE JSInternalPromise* loadModule(JSGlobalObject*, const Identifier& moduleKey, JSValue parameters, JSValue scriptFetcher);
+ JS_EXPORT_PRIVATE JSInternalPromise* loadModule(JSGlobalObject*, const SourceCode&, JSValue scriptFetcher);
+ 
+ // Link and evaluate the already linked module. This function is called in a sync manner.
+ JS_EXPORT_PRIVATE JSValue linkAndEvaluateModule(JSGlobalObject*, const Identifier& moduleKey, JSValue scriptFetcher);
+ 
+-JS_EXPORT_PRIVATE JSInternalPromise* importModule(JSGlobalObject*, const Identifier& moduleKey, JSValue parameters, JSValue scriptFetcher);
++JS_EXPORT_PRIVATE JSInternalPromise* importModule(JSGlobalObject*, const Identifier& moduleName, JSValue referrer, JSValue parameters, JSValue scriptFetcher);
+ 
+ JS_EXPORT_PRIVATE HashMap<RefPtr<UniquedStringImpl>, String> retrieveAssertionsFromDynamicImportOptions(JSGlobalObject*, JSValue, const Vector<RefPtr<UniquedStringImpl>>& supportedAssertions);
+ 
+diff --git a/Source/JavaScriptCore/runtime/ImportMap.cpp b/Source/JavaScriptCore/runtime/ImportMap.cpp
+new file mode 100644
+index 0000000000000..880ad20d3f9ad
+--- /dev/null
++++ b/Source/JavaScriptCore/runtime/ImportMap.cpp
+@@ -0,0 +1,234 @@
++/*
++ * Copyright (C) 2022 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "ImportMap.h"
++
++#include "SourceCode.h"
++#include <algorithm>
++#include <wtf/JSONValues.h>
++
++namespace JSC {
++namespace ImportMapInternal {
++static constexpr bool verbose = false;
++}
++
++Expected<URL, String> ImportMap::resolveImportMatch(const String& normalizedSpecifier, const URL& asURL, const SpecifierMap& specifierMap)
++{
++    // https://wicg.github.io/import-maps/#resolve-an-imports-match
++
++    auto result = specifierMap.find(normalizedSpecifier);
++
++    // 1.1.1. If resolutionResult is null, then throw a TypeError indicating that resolution of specifierKey was blocked by a null entry.
++    if (result != specifierMap.end()) {
++        if (result->value.isNull())
++            return makeUnexpected("speficier is blocked"_s);
++        return result->value;
++    }
++
++    if (!asURL.isValid() || asURL.hasSpecialScheme()) {
++        int64_t length = -1;
++        std::optional<URL> matched;
++        for (auto& [key, value] : specifierMap) {
++            if (key.endsWith('/')) {
++                auto position = normalizedSpecifier.find(key);
++                if (position == 0) {
++                    if (key.length() > length) {
++                        matched = value;
++                        length = key.length();
++                    }
++                }
++            }
++        }
++
++        if (matched) {
++            if (matched->isNull())
++                return makeUnexpected("speficier is blocked"_s);
++            auto afterPrefix = normalizedSpecifier.substring(length);
++            ASSERT(matched->string().endsWith('/'));
++            URL url { matched.value(), afterPrefix };
++            if (!url.isValid())
++                return makeUnexpected("speficier is blocked"_s);
++            if (!url.string().startsWith(matched->string()))
++                return makeUnexpected("speficier is blocked"_s);
++            return url;
++        }
++    }
++
++    return { };
++}
++
++static URL parseURLLikeModuleSpecifier(const String& specifier, const URL& baseURL)
++{
++    // https://wicg.github.io/import-maps/#parse-a-url-like-import-specifier
++
++    if (specifier.startsWith('/') || specifier.startsWith("./"_s) || specifier.startsWith("../"_s))
++        return URL(baseURL, specifier);
++
++    return URL { specifier };
++}
++
++URL ImportMap::resolve(const String& specifier, const URL& baseURL) const
++{
++    // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
++    // https://wicg.github.io/import-maps/#new-resolve-algorithm
++
++    URL asURL = parseURLLikeModuleSpecifier(specifier, baseURL);
++    String normalizedSpecifier = asURL.isValid() ? asURL.string() : specifier;
++
++    dataLogLnIf(ImportMapInternal::verbose, "Resolve ", specifier, " with ", baseURL);
++    for (auto& entry : m_scopes) {
++        dataLogLnIf(ImportMapInternal::verbose, "    Scope ", entry.m_scope);
++        if (entry.m_scope == baseURL || (entry.m_scope.string().endsWith('/') && baseURL.string().startsWith(entry.m_scope.string()))) {
++            dataLogLnIf(ImportMapInternal::verbose, "        Matching");
++            auto result = resolveImportMatch(normalizedSpecifier, asURL, entry.m_map);
++            if (!result)
++                return { };
++            URL scopeImportsMatch = WTFMove(result.value());
++            if (!scopeImportsMatch.isNull())
++                return scopeImportsMatch;
++        }
++    }
++
++    dataLogLnIf(ImportMapInternal::verbose, "    Matching with imports");
++    auto result = resolveImportMatch(normalizedSpecifier, asURL, m_imports);
++    if (!result)
++        return { };
++    URL topLevelImportsMatch = WTFMove(result.value());
++    if (!topLevelImportsMatch.isNull())
++        return topLevelImportsMatch;
++
++    if (asURL.isValid())
++        return asURL;
++
++    return { };
++}
++
++static String normalizeSpecifierKey(const String& specifierKey, const URL& baseURL, ImportMap::Reporter* reporter)
++{
++    // https://wicg.github.io/import-maps/#normalize-a-specifier-key
++
++    if (UNLIKELY(specifierKey.isEmpty())) {
++        if (reporter)
++            reporter->reportWarning("specifier key is empty"_s);
++        return nullString();
++    }
++    URL url = parseURLLikeModuleSpecifier(specifierKey, baseURL);
++    if (url.isValid())
++        return url.string();
++    return specifierKey;
++}
++
++static ImportMap::SpecifierMap sortAndNormalizeSpecifierMap(Ref<JSON::Object> importsMap, const URL& baseURL, ImportMap::Reporter* reporter)
++{
++    // https://wicg.github.io/import-maps/#sort-and-normalize-a-specifier-map
++
++    ImportMap::SpecifierMap normalized;
++    for (auto& [key, value] : importsMap.get()) {
++        String normalizedSpecifierKey = normalizeSpecifierKey(key, baseURL, reporter);
++        if (normalizedSpecifierKey.isNull())
++            continue;
++        if (auto valueAsString = value->asString(); LIKELY(!valueAsString.isNull())) {
++            URL addressURL = parseURLLikeModuleSpecifier(valueAsString, baseURL);
++            if (UNLIKELY(!addressURL.isValid())) {
++                if (reporter)
++                    reporter->reportWarning(makeString("value in specifier map cannot be parsed as URL "_s, valueAsString));
++                normalized.add(normalizedSpecifierKey, URL { });
++                continue;
++            }
++            if (UNLIKELY(key.endsWith('/') && !addressURL.string().endsWith('/'))) {
++                if (reporter)
++                    reporter->reportWarning(makeString("address "_s, addressURL.string(), " does not end with '/' while key "_s, key, " ends with '/'"_s));
++                normalized.add(normalizedSpecifierKey, URL { });
++                continue;
++            }
++            normalized.add(normalizedSpecifierKey, WTFMove(addressURL));
++        } else {
++            if (reporter)
++                reporter->reportWarning("value in specifier map needs to be a string"_s);
++            normalized.add(normalizedSpecifierKey, URL { });
++            continue;
++        }
++    }
++    return normalized;
++}
++
++Expected<void, String> ImportMap::registerImportMap(const SourceCode& sourceCode, const URL& baseURL, ImportMap::Reporter* reporter)
++{
++    // https://wicg.github.io/import-maps/#integration-register-an-import-map
++    // https://wicg.github.io/import-maps/#parsing
++
++    auto result = JSON::Value::parseJSON(sourceCode.view());
++    if (!result)
++        return makeUnexpected("ImportMap has invalid JSON"_s);
++
++    auto rootMap = result->asObject();
++    if (!rootMap)
++        return makeUnexpected("ImportMap is not a map"_s);
++
++    SpecifierMap normalizedImports;
++    if (auto importsMapValue = rootMap->getValue("imports"_s)) {
++        auto importsMap = importsMapValue->asObject();
++        if (!importsMap)
++            return makeUnexpected("imports is not a map"_s);
++
++        normalizedImports = sortAndNormalizeSpecifierMap(importsMap.releaseNonNull(), baseURL, reporter);
++    }
++
++    Scopes scopes;
++    if (auto scopesMapValue = rootMap->getValue("scopes"_s)) {
++        auto scopesMap = scopesMapValue->asObject();
++        if (!scopesMap)
++            return makeUnexpected("scopes is not a map"_s);
++
++        // https://wicg.github.io/import-maps/#sort-and-normalize-scopes
++        for (auto& [key, value] : *scopesMap) {
++            auto potentialSpecifierMap = value->asObject();
++            if (!potentialSpecifierMap)
++                return makeUnexpected("scopes' value is not a map"_s);
++            URL scopePrefixURL { baseURL, key }; // Do not use parseURLLikeModuleSpecifier since we should accept non relative path.
++            dataLogLnIf(ImportMapInternal::verbose, "scope key ", key, " and URL ", scopePrefixURL);
++            if (UNLIKELY(!scopePrefixURL.isValid())) {
++                if (reporter)
++                    reporter->reportWarning(makeString("scope key"_s, key, " was not parsable"_s));
++                continue;
++            }
++
++            scopes.append({ scopePrefixURL, sortAndNormalizeSpecifierMap(potentialSpecifierMap.releaseNonNull(), baseURL, reporter) });
++        }
++    }
++
++    // Sort to accending order. So, more specific scope will come first.
++    std::sort(scopes.begin(), scopes.end(), [&](const auto& lhs, const auto& rhs) -> bool {
++        return codePointCompareLessThan(rhs.m_scope.string(), lhs.m_scope.string());
++    });
++
++    m_imports = WTFMove(normalizedImports);
++    m_scopes = WTFMove(scopes);
++    return { };
++}
++
++
++} // namespace JSC
+diff --git a/Source/JavaScriptCore/runtime/ImportMap.h b/Source/JavaScriptCore/runtime/ImportMap.h
+new file mode 100644
+index 0000000000000..e1bc3e91a6c48
+--- /dev/null
++++ b/Source/JavaScriptCore/runtime/ImportMap.h
+@@ -0,0 +1,69 @@
++/*
++ * Copyright (C) 2022 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/Expected.h>
++#include <wtf/HashMap.h>
++#include <wtf/URL.h>
++#include <wtf/URLHash.h>
++#include <wtf/Vector.h>
++
++namespace JSC {
++
++class ImportMap final : public RefCounted<ImportMap> {
++public:
++    using SpecifierMap = HashMap<String, URL>;
++    struct ScopeEntry {
++        URL m_scope;
++        SpecifierMap m_map;
++    };
++    using Scopes = Vector<ScopeEntry>;
++
++    class Reporter {
++    public:
++        virtual ~Reporter() = default;
++        virtual void reportWarning(const String&) { };
++    };
++
++    static Ref<ImportMap> create() { return adoptRef(*new ImportMap()); }
++
++    JS_EXPORT_PRIVATE URL resolve(const String& specifier, const URL& baseURL) const;
++    JS_EXPORT_PRIVATE Expected<void, String> registerImportMap(const SourceCode&, const URL& baseURL, ImportMap::Reporter*);
++
++    bool isAcquiringImportMaps() const { return m_isAcquiringImportMaps; }
++    void setAcquiringImportMaps() { m_isAcquiringImportMaps = false; }
++
++private:
++    ImportMap() = default;
++
++    static Expected<URL, String> resolveImportMatch(const String&, const URL&, const SpecifierMap&);
++
++    SpecifierMap m_imports;
++    Scopes m_scopes;
++    bool m_isAcquiringImportMaps : 1 { true };
++};
++
++} // namespace JSC
+diff --git a/Source/JavaScriptCore/runtime/JSGlobalObject.cpp b/Source/JavaScriptCore/runtime/JSGlobalObject.cpp
+index 44a3c9025b561..64b52713b6077 100644
+--- a/Source/JavaScriptCore/runtime/JSGlobalObject.cpp
++++ b/Source/JavaScriptCore/runtime/JSGlobalObject.cpp
+@@ -74,6 +74,7 @@
+ #include "GeneratorPrototype.h"
+ #include "GetterSetter.h"
+ #include "HeapIterationScope.h"
++#include "ImportMap.h"
+ #include "IntlCollator.h"
+ #include "IntlCollatorPrototype.h"
+ #include "IntlDateTimeFormat.h"
+@@ -688,6 +689,7 @@ JSGlobalObject::JSGlobalObject(VM& vm, Structure* structure, const GlobalObjectM
+     , m_stackTraceLimit(Options::defaultErrorStackTraceLimit())
+     , m_customGetterFunctionSet(vm)
+     , m_customSetterFunctionSet(vm)
++    , m_importMap(ImportMap::create())
+     , m_globalObjectMethodTable(globalObjectMethodTable ? globalObjectMethodTable : &s_globalObjectMethodTable)
+ {
+ }
+@@ -1372,6 +1374,10 @@ capitalName ## Constructor* lowerName ## Constructor = featureFlag ? capitalName
+             init.set(JSModuleLoader::create(init.owner, init.vm, JSModuleLoader::createStructure(init.vm, init.owner, jsNull())));
+             catchScope.releaseAssertNoException();
+         });
++    m_importMapStatusPromise.initLater(
++        [](const Initializer<JSInternalPromise>& init) {
++            init.set(JSInternalPromise::create(init.vm, init.owner->internalPromiseStructure()));
++        });
+     if (Options::exposeInternalModuleLoader())
+         putDirectWithoutTransition(vm, vm.propertyNames->Loader, moduleLoader(), static_cast<unsigned>(PropertyAttribute::DontEnum));
+ 
+@@ -1548,6 +1554,9 @@ capitalName ## Constructor* lowerName ## Constructor = featureFlag ? capitalName
+     m_linkTimeConstants[static_cast<unsigned>(LinkTimeConstant::hostPromiseRejectionTracker)].initLater([] (const Initializer<JSCell>& init) {
+             init.set(JSFunction::create(init.vm, jsCast<JSGlobalObject*>(init.owner), 2, String(), globalFuncHostPromiseRejectionTracker, ImplementationVisibility::Private));
+         });
++    m_linkTimeConstants[static_cast<unsigned>(LinkTimeConstant::importMapStatus)].initLater([] (const Initializer<JSCell>& init) {
++            init.set(JSFunction::create(init.vm, jsCast<JSGlobalObject*>(init.owner), 0, "importMapStatus"_s, globalFuncImportMapStatus, ImplementationVisibility::Private));
++        });
+     m_linkTimeConstants[static_cast<unsigned>(LinkTimeConstant::importInRealm)].initLater([] (const Initializer<JSCell>& init) {
+             init.set(JSFunction::create(init.vm, jsCast<JSGlobalObject*>(init.owner), 0, String(), importInRealm, ImplementationVisibility::Private));
+         });
+@@ -2456,6 +2465,7 @@ void JSGlobalObject::visitChildrenImpl(JSCell* cell, Visitor& visitor)
+     thisObject->m_callableProxyObjectStructure.visit(visitor);
+     thisObject->m_proxyRevokeStructure.visit(visitor);
+     thisObject->m_sharedArrayBufferStructure.visit(visitor);
++    thisObject->m_importMapStatusPromise.visit(visitor);
+ 
+     for (auto& property : thisObject->m_linkTimeConstants)
+         property.visit(visitor);
+@@ -2867,6 +2877,29 @@ bool JSGlobalObject::hasInteractiveDebugger() const
+     return m_debugger && m_debugger->isInteractivelyDebugging();
+ }
+ 
++bool JSGlobalObject::isAcquiringImportMaps() const
++{
++    return m_importMap->isAcquiringImportMaps();
++}
++
++void JSGlobalObject::setAcquiringImportMaps()
++{
++    m_importMap->setAcquiringImportMaps();
++}
++
++void JSGlobalObject::setPendingImportMaps()
++{
++    m_importMapStatusPromise.get(this);
++}
++
++void JSGlobalObject::clearPendingImportMaps()
++{
++    if (!m_importMapStatusPromise.isInitialized())
++        return;
++    auto* promise = m_importMapStatusPromise.get(this);
++    promise->resolve(this, jsUndefined());
++}
++
+ #if ENABLE(DFG_JIT)
+ WatchpointSet* JSGlobalObject::getReferencedPropertyWatchpointSet(UniquedStringImpl* uid)
+ {
+diff --git a/Source/JavaScriptCore/runtime/JSGlobalObject.h b/Source/JavaScriptCore/runtime/JSGlobalObject.h
+index aff8af7e6c33b..cbbfe978fe79a 100644
+--- a/Source/JavaScriptCore/runtime/JSGlobalObject.h
++++ b/Source/JavaScriptCore/runtime/JSGlobalObject.h
+@@ -83,6 +83,7 @@ class GeneratorPrototype;
+ class GeneratorFunctionPrototype;
+ class GetterSetter;
+ class GlobalCodeBlock;
++class ImportMap;
+ class IndirectEvalExecutable;
+ class InputCursor;
+ class IntlObject;
+@@ -491,6 +492,8 @@ class JSGlobalObject : public JSSegmentedVariableObject {
+     FOR_EACH_TYPED_ARRAY_TYPE(DECLARE_TYPED_ARRAY_TYPE_STRUCTURE)
+ #undef DECLARE_TYPED_ARRAY_TYPE_STRUCTURE
+ 
++    LazyProperty<JSGlobalObject, JSInternalPromise> m_importMapStatusPromise;
++
+     FixedVector<LazyProperty<JSGlobalObject, JSCell>> m_linkTimeConstants;
+ 
+     StructureCache m_structureCache;
+@@ -714,6 +717,8 @@ class JSGlobalObject : public JSSegmentedVariableObject {
+     WeakGCSet<JSCustomGetterFunction, WeakCustomGetterOrSetterHash<JSCustomGetterFunction>>& customGetterFunctionSet() { return m_customGetterFunctionSet; }
+     WeakGCSet<JSCustomSetterFunction, WeakCustomGetterOrSetterHash<JSCustomSetterFunction>>& customSetterFunctionSet() { return m_customSetterFunctionSet; }
+ 
++    Ref<ImportMap> m_importMap;
++
+ #if ASSERT_ENABLED
+     const JSGlobalObject* m_globalObjectAtDebuggerEntry { nullptr };
+ #endif
+@@ -1308,6 +1313,20 @@ class JSGlobalObject : public JSSegmentedVariableObject {
+     void installTypedArrayConstructorSpeciesWatchpoint(JSTypedArrayViewConstructor*);
+     void installTypedArrayPrototypeIteratorProtocolWatchpoint(JSTypedArrayViewPrototype*);
+ 
++    const ImportMap& importMap() const { return m_importMap.get(); }
++    ImportMap& importMap() { return m_importMap.get(); }
++    JSInternalPromise* importMapStatusPromise() const
++    {
++        if (m_importMapStatusPromise.isInitialized())
++            return m_importMapStatusPromise.get(this);
++        return nullptr;
++    }
++    JS_EXPORT_PRIVATE void registerImportMap() const;
++    JS_EXPORT_PRIVATE bool isAcquiringImportMaps() const;
++    JS_EXPORT_PRIVATE void setAcquiringImportMaps();
++    JS_EXPORT_PRIVATE void setPendingImportMaps();
++    JS_EXPORT_PRIVATE void clearPendingImportMaps();
++
+ protected:
+     enum class HasSpeciesProperty : bool { Yes, No };
+     template<typename SpeciesWatchpoint>
+diff --git a/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.cpp b/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.cpp
+index f9aa0b0311867..87fb944623807 100644
+--- a/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.cpp
++++ b/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.cpp
+@@ -26,6 +26,7 @@
+ #include "JSGlobalObjectFunctions.h"
+ 
+ #include "CallFrame.h"
++#include "ImportMap.h"
+ #include "IndirectEvalExecutable.h"
+ #include "InlineCallFrame.h"
+ #include "Interpreter.h"
+@@ -813,6 +814,15 @@ JSC_DEFINE_HOST_FUNCTION(globalFuncBuiltinDescribe, (JSGlobalObject* globalObjec
+     return JSValue::encode(jsString(globalObject->vm(), toString(callFrame->argument(0))));
+ }
+ 
++JSC_DEFINE_HOST_FUNCTION(globalFuncImportMapStatus, (JSGlobalObject* globalObject, CallFrame*))
++{
++    // https://wicg.github.io/import-maps/#integration-wait-for-import-maps
++    globalObject->importMap().setAcquiringImportMaps();
++    if (auto* promise = globalObject->importMapStatusPromise())
++        return JSValue::encode(promise);
++    return JSValue::encode(jsUndefined());
++}
++
+ JSC_DEFINE_HOST_FUNCTION(globalFuncImportModule, (JSGlobalObject* globalObject, CallFrame* callFrame))
+ {
+     VM& vm = globalObject->vm();
+diff --git a/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.h b/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.h
+index 1dd8effeca69a..b38acd64b961b 100644
+--- a/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.h
++++ b/Source/JavaScriptCore/runtime/JSGlobalObjectFunctions.h
+@@ -57,6 +57,7 @@ JSC_DECLARE_HOST_FUNCTION(globalFuncSetPrototypeDirectOrThrow);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncHostPromiseRejectionTracker);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncBuiltinLog);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncBuiltinDescribe);
++JSC_DECLARE_HOST_FUNCTION(globalFuncImportMapStatus);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncImportModule);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncCopyDataProperties);
+ JSC_DECLARE_HOST_FUNCTION(globalFuncDateTimeFormat);
+diff --git a/Source/JavaScriptCore/runtime/JSModuleLoader.cpp b/Source/JavaScriptCore/runtime/JSModuleLoader.cpp
+index 21771aa9e6e3d..90a70574acfc3 100644
+--- a/Source/JavaScriptCore/runtime/JSModuleLoader.cpp
++++ b/Source/JavaScriptCore/runtime/JSModuleLoader.cpp
+@@ -174,7 +174,7 @@ JSInternalPromise* JSModuleLoader::loadAndEvaluateModule(JSGlobalObject* globalO
+     return jsCast<JSInternalPromise*>(promise);
+ }
+ 
+-JSInternalPromise* JSModuleLoader::loadModule(JSGlobalObject* globalObject, JSValue moduleName, JSValue parameters, JSValue scriptFetcher)
++JSInternalPromise* JSModuleLoader::loadModule(JSGlobalObject* globalObject, JSValue moduleKey, JSValue parameters, JSValue scriptFetcher)
+ {
+     VM& vm = globalObject->vm();
+     auto scope = DECLARE_THROW_SCOPE(vm);
+@@ -185,7 +185,7 @@ JSInternalPromise* JSModuleLoader::loadModule(JSGlobalObject* globalObject, JSVa
+     ASSERT(callData.type != CallData::Type::None);
+ 
+     MarkedArgumentBuffer arguments;
+-    arguments.append(moduleName);
++    arguments.append(moduleKey);
+     arguments.append(parameters);
+     arguments.append(scriptFetcher);
+     ASSERT(!arguments.hasOverflowed());
+@@ -213,7 +213,7 @@ JSValue JSModuleLoader::linkAndEvaluateModule(JSGlobalObject* globalObject, JSVa
+     RELEASE_AND_RETURN(scope, call(globalObject, function, callData, this, arguments));
+ }
+ 
+-JSInternalPromise* JSModuleLoader::requestImportModule(JSGlobalObject* globalObject, const Identifier& moduleKey, JSValue parameters, JSValue scriptFetcher)
++JSInternalPromise* JSModuleLoader::requestImportModule(JSGlobalObject* globalObject, const Identifier& moduleName, JSValue referrer, JSValue parameters, JSValue scriptFetcher)
+ {
+     VM& vm = globalObject->vm();
+     auto scope = DECLARE_THROW_SCOPE(vm);
+@@ -224,7 +224,8 @@ JSInternalPromise* JSModuleLoader::requestImportModule(JSGlobalObject* globalObj
+     ASSERT(callData.type != CallData::Type::None);
+ 
+     MarkedArgumentBuffer arguments;
+-    arguments.append(jsString(vm, moduleKey.string()));
++    arguments.append(jsString(vm, moduleName.string()));
++    arguments.append(referrer);
+     arguments.append(parameters);
+     arguments.append(scriptFetcher);
+     ASSERT(!arguments.hasOverflowed());
+diff --git a/Source/JavaScriptCore/runtime/JSModuleLoader.h b/Source/JavaScriptCore/runtime/JSModuleLoader.h
+index aca3444e91528..ac0c778cf0514 100644
+--- a/Source/JavaScriptCore/runtime/JSModuleLoader.h
++++ b/Source/JavaScriptCore/runtime/JSModuleLoader.h
+@@ -74,7 +74,7 @@ class JSModuleLoader final : public JSNonFinalObject {
+     JSInternalPromise* loadAndEvaluateModule(JSGlobalObject*, JSValue moduleName, JSValue parameters, JSValue scriptFetcher);
+     JSInternalPromise* loadModule(JSGlobalObject*, JSValue moduleName, JSValue parameters, JSValue scriptFetcher);
+     JSValue linkAndEvaluateModule(JSGlobalObject*, JSValue moduleKey, JSValue scriptFetcher);
+-    JSInternalPromise* requestImportModule(JSGlobalObject*, const Identifier&, JSValue parameters, JSValue scriptFetcher);
++    JSInternalPromise* requestImportModule(JSGlobalObject*, const Identifier&, JSValue referrer, JSValue parameters, JSValue scriptFetcher);
+ 
+     // Platform dependent hooked APIs.
+     JSInternalPromise* importModule(JSGlobalObject*, JSString* moduleName, JSValue parameters, const SourceOrigin& referrer);
+diff --git a/Source/JavaScriptCore/runtime/LazyProperty.h b/Source/JavaScriptCore/runtime/LazyProperty.h
+index e38d09ffbc754..6b65998e3acee 100644
+--- a/Source/JavaScriptCore/runtime/LazyProperty.h
++++ b/Source/JavaScriptCore/runtime/LazyProperty.h
+@@ -88,6 +88,8 @@ class LazyProperty {
+         return bitwise_cast<ElementType*>(pointer);
+     }
+ 
++    bool isInitialized() const { return !(m_pointer & lazyTag); }
++
+     ElementType* getInitializedOnMainThread(const OwnerType* owner) const
+     {
+         if (UNLIKELY(m_pointer & lazyTag)) {
+diff --git a/Source/WTF/wtf/JSONValues.cpp b/Source/WTF/wtf/JSONValues.cpp
+index 45b634757261e..28cb5ea6944b4 100644
+--- a/Source/WTF/wtf/JSONValues.cpp
++++ b/Source/WTF/wtf/JSONValues.cpp
+@@ -513,7 +513,7 @@ RefPtr<Array> Value::asArray()
+     return nullptr;
+ }
+ 
+-RefPtr<Value> Value::parseJSON(const String& json)
++RefPtr<Value> Value::parseJSON(StringView json)
+ {
+     auto containsNonSpace = [] (const auto* begin, const auto* end) {
+         if (!begin)
+diff --git a/Source/WTF/wtf/JSONValues.h b/Source/WTF/wtf/JSONValues.h
+index d1797f7645afc..dee993dee12f7 100644
+--- a/Source/WTF/wtf/JSONValues.h
++++ b/Source/WTF/wtf/JSONValues.h
+@@ -102,7 +102,7 @@ class WTF_EXPORT_PRIVATE Value : public RefCounted<Value> {
+     virtual RefPtr<const Object> asObject() const;
+     virtual RefPtr<Array> asArray();
+ 
+-    static RefPtr<Value> parseJSON(const String&);
++    static RefPtr<Value> parseJSON(StringView);
+     static void escapeString(StringBuilder&, StringView);
+ 
+     String toJSONString() const;
+diff --git a/Source/WebCore/Headers.cmake b/Source/WebCore/Headers.cmake
+index af9f0b089d9de..b33a39264e7da 100644
+--- a/Source/WebCore/Headers.cmake
++++ b/Source/WebCore/Headers.cmake
+@@ -752,6 +752,7 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
+     dom/ScriptElement.h
+     dom/ScriptElementCachedScriptFetcher.h
+     dom/ScriptExecutionContext.h
++    dom/ScriptType.h
+     dom/SecurityContext.h
+     dom/SecurityPolicyViolationEvent.h
+     dom/SecurityPolicyViolationEventDisposition.h
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index 8980ab2f7a4a6..b728430355749 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -1025,6 +1025,7 @@ dom/InputEvent.cpp
+ dom/KeyboardEvent.cpp
+ dom/LiveNodeList.cpp
+ dom/LoadableClassicScript.cpp
++dom/LoadableImportMap.cpp
+ dom/LoadableModuleScript.cpp
+ dom/LoadableScript.cpp
+ dom/MessageChannel.cpp
+diff --git a/Source/WebCore/bindings/js/JSExecState.h b/Source/WebCore/bindings/js/JSExecState.h
+index 77f0dafe6402b..676fed72b5ee3 100644
+--- a/Source/WebCore/bindings/js/JSExecState.h
++++ b/Source/WebCore/bindings/js/JSExecState.h
+@@ -119,10 +119,10 @@ class JSExecState {
+         task.run(lexicalGlobalObject);
+     }
+ 
+-    static JSC::JSInternalPromise& loadModule(JSC::JSGlobalObject& lexicalGlobalObject, const String& moduleName, JSC::JSValue parameters, JSC::JSValue scriptFetcher)
++    static JSC::JSInternalPromise& loadModule(JSC::JSGlobalObject& lexicalGlobalObject, const URL& topLevelModuleURL, JSC::JSValue parameters, JSC::JSValue scriptFetcher)
+     {
+         JSExecState currentState(&lexicalGlobalObject);
+-        return *JSC::loadModule(&lexicalGlobalObject, moduleName, parameters, scriptFetcher);
++        return *JSC::loadModule(&lexicalGlobalObject, JSC::Identifier::fromString(lexicalGlobalObject.vm(), topLevelModuleURL.string()), parameters, scriptFetcher);
+     }
+ 
+     static JSC::JSInternalPromise& loadModule(JSC::JSGlobalObject& lexicalGlobalObject, const JSC::SourceCode& sourceCode, JSC::JSValue scriptFetcher)
+diff --git a/Source/WebCore/bindings/js/ModuleFetchFailureKind.h b/Source/WebCore/bindings/js/ModuleFetchFailureKind.h
+index b4f8968eb1fea..ad311702f59e4 100644
+--- a/Source/WebCore/bindings/js/ModuleFetchFailureKind.h
++++ b/Source/WebCore/bindings/js/ModuleFetchFailureKind.h
+@@ -31,6 +31,7 @@ enum class ModuleFetchFailureKind {
+     WasPropagatedError,
+     WasCanceled,
+     WasFetchError,
++    WasResolveError,
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/bindings/js/ScriptController.cpp b/Source/WebCore/bindings/js/ScriptController.cpp
+index bb3ae050a872d..07440919be5a8 100644
+--- a/Source/WebCore/bindings/js/ScriptController.cpp
++++ b/Source/WebCore/bindings/js/ScriptController.cpp
+@@ -60,6 +60,7 @@
+ #include <JavaScriptCore/AbstractModuleRecord.h>
+ #include <JavaScriptCore/Debugger.h>
+ #include <JavaScriptCore/Heap.h>
++#include <JavaScriptCore/ImportMap.h>
+ #include <JavaScriptCore/InitializeThreading.h>
+ #include <JavaScriptCore/JSFunction.h>
+ #include <JavaScriptCore/JSInternalPromise.h>
+@@ -174,20 +175,20 @@ JSC::JSValue ScriptController::evaluateIgnoringException(const ScriptSourceCode&
+     return evaluateInWorldIgnoringException(sourceCode, mainThreadNormalWorld());
+ }
+ 
+-void ScriptController::loadModuleScriptInWorld(LoadableModuleScript& moduleScript, const String& moduleName, Ref<JSC::ScriptFetchParameters>&& topLevelFetchParameters, DOMWrapperWorld& world)
++void ScriptController::loadModuleScriptInWorld(LoadableModuleScript& moduleScript, const URL& topLevelModuleURL, Ref<JSC::ScriptFetchParameters>&& topLevelFetchParameters, DOMWrapperWorld& world)
+ {
+     JSLockHolder lock(world.vm());
+ 
+     auto& proxy = jsWindowProxy(world);
+     auto& lexicalGlobalObject = *proxy.window();
+ 
+-    auto& promise = JSExecState::loadModule(lexicalGlobalObject, moduleName, JSC::JSScriptFetchParameters::create(lexicalGlobalObject.vm(), WTFMove(topLevelFetchParameters)), JSC::JSScriptFetcher::create(lexicalGlobalObject.vm(), { &moduleScript }));
++    auto& promise = JSExecState::loadModule(lexicalGlobalObject, topLevelModuleURL, JSC::JSScriptFetchParameters::create(lexicalGlobalObject.vm(), WTFMove(topLevelFetchParameters)), JSC::JSScriptFetcher::create(lexicalGlobalObject.vm(), { &moduleScript }));
+     setupModuleScriptHandlers(moduleScript, promise, world);
+ }
+ 
+-void ScriptController::loadModuleScript(LoadableModuleScript& moduleScript, const String& moduleName, Ref<JSC::ScriptFetchParameters>&& topLevelFetchParameters)
++void ScriptController::loadModuleScript(LoadableModuleScript& moduleScript, const URL& topLevelModuleURL, Ref<JSC::ScriptFetchParameters>&& topLevelFetchParameters)
+ {
+-    loadModuleScriptInWorld(moduleScript, moduleName, WTFMove(topLevelFetchParameters), mainThreadNormalWorld());
++    loadModuleScriptInWorld(moduleScript, topLevelModuleURL, WTFMove(topLevelFetchParameters), mainThreadNormalWorld());
+ }
+ 
+ void ScriptController::loadModuleScriptInWorld(LoadableModuleScript& moduleScript, const ScriptSourceCode& sourceCode, DOMWrapperWorld& world)
+@@ -342,9 +343,9 @@ void ScriptController::setupModuleScriptHandlers(LoadableModuleScript& moduleScr
+                 switch (static_cast<ModuleFetchFailureKind>(failureKindValue.asInt32())) {
+                 case ModuleFetchFailureKind::WasPropagatedError:
+                     moduleScript->notifyLoadFailed(LoadableScript::Error {
+-                        LoadableScript::ErrorType::CachedScript,
+-                        std::nullopt,
+-                        std::nullopt
++                        LoadableScript::ErrorType::Fetch,
++                        { },
++                        { }
+                     });
+                     break;
+                 // For a fetch error that was not propagated from further in the
+@@ -352,13 +353,26 @@ void ScriptController::setupModuleScriptHandlers(LoadableModuleScript& moduleScr
+                 // include an error value as it should not be reported.
+                 case ModuleFetchFailureKind::WasFetchError:
+                     moduleScript->notifyLoadFailed(LoadableScript::Error {
+-                        LoadableScript::ErrorType::CachedScript,
++                        LoadableScript::ErrorType::Fetch,
+                         LoadableScript::ConsoleMessage {
+                             MessageSource::JS,
+                             MessageLevel::Error,
+                             retrieveErrorMessage(*globalObject, vm, errorValue, scope),
+                         },
+-                        std::nullopt
++                        { }
++                    });
++                    break;
++                case ModuleFetchFailureKind::WasResolveError:
++                    moduleScript->notifyLoadFailed(LoadableScript::Error {
++                        LoadableScript::ErrorType::Resolve,
++                        LoadableScript::ConsoleMessage {
++                            MessageSource::JS,
++                            MessageLevel::Error,
++                            retrieveErrorMessage(*globalObject, vm, errorValue, scope),
++                        },
++                        // The error value is included so that it can be reported to the
++                        // appropriate global object.
++                        { vm, errorValue }
+                     });
+                     break;
+                 case ModuleFetchFailureKind::WasCanceled:
+@@ -370,7 +384,7 @@ void ScriptController::setupModuleScriptHandlers(LoadableModuleScript& moduleScr
+         }
+ 
+         moduleScript->notifyLoadFailed(LoadableScript::Error {
+-            LoadableScript::ErrorType::CachedScript,
++            LoadableScript::ErrorType::Script,
+             LoadableScript::ConsoleMessage {
+                 MessageSource::JS,
+                 MessageLevel::Error,
+@@ -378,7 +392,7 @@ void ScriptController::setupModuleScriptHandlers(LoadableModuleScript& moduleScr
+             },
+             // The error value is included so that it can be reported to the
+             // appropriate global object.
+-            errorValue
++            { vm, errorValue }
+         });
+         return JSValue::encode(jsUndefined());
+     });
+@@ -846,7 +860,69 @@ void ScriptController::reportExceptionFromScriptError(LoadableScript::Error erro
+     auto& proxy = jsWindowProxy(world);
+     auto& lexicalGlobalObject = *proxy.window();
+ 
+-    reportException(&lexicalGlobalObject, error.errorValue.value(), nullptr, isModule);
++    reportException(&lexicalGlobalObject, error.errorValue.get(), nullptr, isModule);
++}
++
++class ImportMapWarningReporter final : public JSC::ImportMap::Reporter {
++    WTF_FORBID_HEAP_ALLOCATION;
++public:
++    ImportMapWarningReporter(JSDOMGlobalObject* globalObject)
++        : m_globalObject(globalObject)
++    {
++    }
++
++    void reportWarning(const String& message) final
++    {
++        m_globalObject->scriptExecutionContext()->addConsoleMessage(MessageSource::JS, MessageLevel::Warning, message);
++    }
++
++private:
++    JSDOMGlobalObject* m_globalObject;
++};
++
++void ScriptController::registerImportMap(const ScriptSourceCode& sourceCode, const URL& baseURL)
++{
++    auto& world = mainThreadNormalWorld();
++    JSC::VM& vm = world.vm();
++    JSLockHolder lock(vm);
++    JSDOMGlobalObject* globalObject = jsWindowProxy(world).window();
++    ImportMapWarningReporter reporter(globalObject);
++    auto result = globalObject->importMap().registerImportMap(sourceCode.jsSourceCode(), baseURL, &reporter);
++    if (!result)
++        globalObject->scriptExecutionContext()->addConsoleMessage(MessageSource::JS, MessageLevel::Error, result.error());
++    globalObject->clearPendingImportMaps();
++}
++
++bool ScriptController::isAcquiringImportMaps()
++{
++    auto& world = mainThreadNormalWorld();
++    JSC::VM& vm = world.vm();
++    JSLockHolder lock(vm);
++    return jsWindowProxy(world).window()->isAcquiringImportMaps();
++}
++
++void ScriptController::setAcquiringImportMaps()
++{
++    auto& world = mainThreadNormalWorld();
++    JSC::VM& vm = world.vm();
++    JSLockHolder lock(vm);
++    jsWindowProxy(world).window()->setAcquiringImportMaps();
++}
++
++void ScriptController::setPendingImportMaps()
++{
++    auto& world = mainThreadNormalWorld();
++    JSC::VM& vm = world.vm();
++    JSLockHolder lock(vm);
++    jsWindowProxy(world).window()->setPendingImportMaps();
++}
++
++void ScriptController::clearPendingImportMaps()
++{
++    auto& world = mainThreadNormalWorld();
++    JSC::VM& vm = world.vm();
++    JSLockHolder lock(vm);
++    jsWindowProxy(world).window()->clearPendingImportMaps();
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/bindings/js/ScriptController.h b/Source/WebCore/bindings/js/ScriptController.h
+index 4ecd266669a92..0460b0de9eefc 100644
+--- a/Source/WebCore/bindings/js/ScriptController.h
++++ b/Source/WebCore/bindings/js/ScriptController.h
+@@ -117,8 +117,8 @@ class ScriptController : public CanMakeWeakPtr<ScriptController> {
+ 
+     static void initializeMainThread();
+ 
+-    void loadModuleScriptInWorld(LoadableModuleScript&, const String& moduleName, Ref<JSC::ScriptFetchParameters>&&, DOMWrapperWorld&);
+-    void loadModuleScript(LoadableModuleScript&, const String& moduleName, Ref<JSC::ScriptFetchParameters>&&);
++    void loadModuleScriptInWorld(LoadableModuleScript&, const URL& topLevelModuleURL, Ref<JSC::ScriptFetchParameters>&&, DOMWrapperWorld&);
++    void loadModuleScript(LoadableModuleScript&, const URL&, Ref<JSC::ScriptFetchParameters>&&);
+     void loadModuleScriptInWorld(LoadableModuleScript&, const ScriptSourceCode&, DOMWrapperWorld&);
+     void loadModuleScript(LoadableModuleScript&, const ScriptSourceCode&);
+ 
+@@ -173,6 +173,12 @@ class ScriptController : public CanMakeWeakPtr<ScriptController> {
+ 
+     void reportExceptionFromScriptError(LoadableScript::Error, bool);
+ 
++    void registerImportMap(const ScriptSourceCode&, const URL& baseURL);
++    bool isAcquiringImportMaps();
++    void setAcquiringImportMaps();
++    void setPendingImportMaps();
++    void clearPendingImportMaps();
++
+ private:
+     ValueOrException executeScriptInWorld(DOMWrapperWorld&, RunJavaScriptParameters&&);
+     ValueOrException callInWorld(RunJavaScriptParameters&&, DOMWrapperWorld&);
+diff --git a/Source/WebCore/bindings/js/ScriptModuleLoader.cpp b/Source/WebCore/bindings/js/ScriptModuleLoader.cpp
+index 630bf34383f5c..a5c6f95fa20cb 100644
+--- a/Source/WebCore/bindings/js/ScriptModuleLoader.cpp
++++ b/Source/WebCore/bindings/js/ScriptModuleLoader.cpp
+@@ -51,6 +51,7 @@
+ #include "WorkletGlobalScope.h"
+ #include <JavaScriptCore/AbstractModuleRecord.h>
+ #include <JavaScriptCore/Completion.h>
++#include <JavaScriptCore/ImportMap.h>
+ #include <JavaScriptCore/JSInternalPromise.h>
+ #include <JavaScriptCore/JSNativeStdFunction.h>
+ #include <JavaScriptCore/JSScriptFetchParameters.h>
+@@ -90,25 +91,13 @@ static bool isRootModule(JSC::JSValue importerModuleKey)
+     return importerModuleKey.isSymbol() || importerModuleKey.isUndefined();
+ }
+ 
+-static Expected<URL, String> resolveModuleSpecifier(ScriptExecutionContext& context, ScriptModuleLoader::OwnerType ownerType, const String& specifier, const URL& baseURL)
++static Expected<URL, String> resolveModuleSpecifier(ScriptExecutionContext& context, ScriptModuleLoader::OwnerType ownerType, JSC::ImportMap& importMap, const String& specifier, const URL& originalBaseURL)
+ {
+     // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
+ 
+-    URL absoluteURL { specifier };
+-    if (absoluteURL.isValid())
+-        return absoluteURL;
+-
+-    if (!specifier.startsWith('/') && !specifier.startsWith("./"_s) && !specifier.startsWith("../"_s))
+-        return makeUnexpected(makeString("Module specifier, '"_s, specifier, "' does not start with \"/\", \"./\", or \"../\". Referenced from "_s, baseURL.string()));
+-
+-    URL result;
+-    if (ownerType == ScriptModuleLoader::OwnerType::Document)
+-        result = downcast<Document>(context).completeURL(specifier, baseURL);
+-    else
+-        result = URL(baseURL, specifier);
+-
+-    if (!result.isValid())
+-        return makeUnexpected(makeString("Module name, '"_s, result.string(), "' does not resolve to a valid URL."_s));
++    URL result = importMap.resolve(specifier, ownerType == ScriptModuleLoader::OwnerType::Document ? downcast<Document>(context).baseURLForComplete(originalBaseURL) : originalBaseURL);
++    if (result.isNull())
++        return makeUnexpected(makeString("Module name, '"_s, specifier, "' does not resolve to a valid URL."_s));
+     return result;
+ }
+ 
+@@ -134,9 +123,12 @@ JSC::Identifier ScriptModuleLoader::resolve(JSC::JSGlobalObject* jsGlobalObject,
+     URL baseURL = responseURLFromRequestURL(*jsGlobalObject, importerModuleKey);
+     RETURN_IF_EXCEPTION(scope, { });
+ 
+-    auto result = resolveModuleSpecifier(m_context, m_ownerType, specifier, baseURL);
++    auto result = resolveModuleSpecifier(m_context, m_ownerType, jsGlobalObject->importMap(), specifier, baseURL);
+     if (!result) {
+-        JSC::throwTypeError(jsGlobalObject, scope, result.error());
++        auto* error = JSC::createTypeError(jsGlobalObject, result.error());
++        ASSERT(error);
++        error->putDirect(vm, builtinNames(vm).failureKindPrivateName(), JSC::jsNumber(static_cast<int32_t>(ModuleFetchFailureKind::WasResolveError)));
++        JSC::throwException(jsGlobalObject, scope, error);
+         return { };
+     }
+ 
+@@ -245,7 +237,8 @@ URL ScriptModuleLoader::responseURLFromRequestURL(JSC::JSGlobalObject& jsGlobalO
+     ASSERT_WITH_MESSAGE(URL(requestURL).isValid(), "Invalid module referrer never starts importing dependent modules.");
+ 
+     auto iterator = m_requestURLToResponseURLMap.find(requestURL);
+-    ASSERT_WITH_MESSAGE(iterator != m_requestURLToResponseURLMap.end(), "Module referrer must register itself to the map before starting importing dependent modules.");
++    if (iterator == m_requestURLToResponseURLMap.end())
++        return URL { requestURL }; // dynamic-import().
+     URL result = iterator->value;
+     ASSERT(result.isValid());
+     return result;
+@@ -385,13 +378,7 @@ JSC::JSInternalPromise* ScriptModuleLoader::importModule(JSC::JSGlobalObject* js
+ 
+     auto specifier = moduleName->value(jsGlobalObject);
+     RETURN_IF_EXCEPTION(scope, reject(scope));
+-    auto result = resolveModuleSpecifier(m_context, m_ownerType, specifier, baseURL);
+-    if (!result) {
+-        scope.release();
+-        return rejectPromise(globalObject, TypeError, result.error());
+-    }
+-
+-    RELEASE_AND_RETURN(scope, JSC::importModule(jsGlobalObject, JSC::Identifier::fromString(vm, result->string()), JSC::JSScriptFetchParameters::create(vm, parameters.releaseNonNull()), JSC::JSScriptFetcher::create(vm, WTFMove(scriptFetcher))));
++    RELEASE_AND_RETURN(scope, JSC::importModule(jsGlobalObject, JSC::Identifier::fromString(vm, specifier), JSC::jsString(vm, baseURL.string()), JSC::JSScriptFetchParameters::create(vm, parameters.releaseNonNull()), JSC::JSScriptFetcher::create(vm, WTFMove(scriptFetcher))));
+ }
+ 
+ JSC::JSObject* ScriptModuleLoader::createImportMetaProperties(JSC::JSGlobalObject* jsGlobalObject, JSC::JSModuleLoader*, JSC::JSValue moduleKeyValue, JSC::JSModuleRecord*, JSC::JSValue)
+@@ -419,11 +406,15 @@ JSC::JSObject* ScriptModuleLoader::createImportMetaProperties(JSC::JSGlobalObjec
+         auto specifier = callFrame->argument(0).toWTFString(globalObject);
+         RETURN_IF_EXCEPTION(scope, { });
+ 
+-        auto* context = jsCast<JSDOMGlobalObject*>(globalObject)->scriptExecutionContext();
++        auto* domGlobalObject = jsDynamicCast<JSDOMGlobalObject*>(globalObject);
++        if (UNLIKELY(!domGlobalObject))
++            return JSC::throwVMTypeError(globalObject, scope);
++
++        auto* context = domGlobalObject->scriptExecutionContext();
+         if (UNLIKELY(!context))
+             return JSC::throwVMTypeError(globalObject, scope);
+ 
+-        auto result = resolveModuleSpecifier(*context, ownerType, specifier, responseURL);
++        auto result = resolveModuleSpecifier(*context, ownerType, domGlobalObject->importMap(), specifier, responseURL);
+         if (UNLIKELY(!result))
+             return JSC::throwVMTypeError(globalObject, scope, result.error());
+ 
+diff --git a/Source/WebCore/dom/CurrentScriptIncrementer.h b/Source/WebCore/dom/CurrentScriptIncrementer.h
+index 14d0500b11127..237ebc50115b0 100644
+--- a/Source/WebCore/dom/CurrentScriptIncrementer.h
++++ b/Source/WebCore/dom/CurrentScriptIncrementer.h
+@@ -39,7 +39,7 @@ class CurrentScriptIncrementer {
+     CurrentScriptIncrementer(Document& document, ScriptElement& scriptElement)
+         : m_document(document)
+     {
+-        bool shouldPushNullForCurrentScript = scriptElement.element().isInShadowTree() || scriptElement.scriptType() != ScriptElement::ScriptType::Classic;
++        bool shouldPushNullForCurrentScript = scriptElement.element().isInShadowTree() || scriptElement.scriptType() != ScriptType::Classic;
+         m_document.pushCurrentScript(shouldPushNullForCurrentScript ? nullptr : &scriptElement.element());
+     }
+ 
+diff --git a/Source/WebCore/dom/Document.cpp b/Source/WebCore/dom/Document.cpp
+index 410cab357fccc..bb5ae2f0e4717 100644
+--- a/Source/WebCore/dom/Document.cpp
++++ b/Source/WebCore/dom/Document.cpp
+@@ -5616,6 +5616,11 @@ void Document::setDecoder(RefPtr<TextResourceDecoder>&& decoder)
+     m_decoder = WTFMove(decoder);
+ }
+ 
++URL Document::baseURLForComplete(const URL& baseURLOverride) const
++{
++    return ((baseURLOverride.isEmpty() || baseURLOverride == aboutBlankURL()) && parentDocument()) ? parentDocument()->baseURL() : baseURLOverride;
++}
++
+ URL Document::completeURL(const String& url, const URL& baseURLOverride, ForceUTF8 forceUTF8) const
+ {
+     // See also CSSParserContext::completeURL(const String&)
+@@ -5625,7 +5630,7 @@ URL Document::completeURL(const String& url, const URL& baseURLOverride, ForceUT
+     if (url.isNull())
+         return URL();
+ 
+-    const URL& baseURL = ((baseURLOverride.isEmpty() || baseURLOverride == aboutBlankURL()) && parentDocument()) ? parentDocument()->baseURL() : baseURLOverride;
++    URL baseURL = baseURLForComplete(baseURLOverride);
+     if (!m_decoder || forceUTF8 == ForceUTF8::Yes)
+         return URL(baseURL, url);
+     return URL(baseURL, url, m_decoder->encodingForURLParsing());
+diff --git a/Source/WebCore/dom/Document.h b/Source/WebCore/dom/Document.h
+index 122669567f27d..e1c216250004e 100644
+--- a/Source/WebCore/dom/Document.h
++++ b/Source/WebCore/dom/Document.h
+@@ -724,6 +724,7 @@ class Document
+     const AtomString& baseTarget() const { return m_baseTarget; }
+     void processBaseElement();
+ 
++    URL baseURLForComplete(const URL& baseURLOverride) const;
+     WEBCORE_EXPORT URL completeURL(const String&, ForceUTF8 = ForceUTF8::No) const final;
+     URL completeURL(const String&, const URL& baseURLOverride, ForceUTF8 = ForceUTF8::No) const;
+ 
+diff --git a/Source/WebCore/dom/InlineClassicScript.h b/Source/WebCore/dom/InlineClassicScript.h
+index 5d48445c4933a..7035f315ed1a8 100644
+--- a/Source/WebCore/dom/InlineClassicScript.h
++++ b/Source/WebCore/dom/InlineClassicScript.h
+@@ -35,8 +35,7 @@ class InlineClassicScript final : public ScriptElementCachedScriptFetcher {
+ public:
+     static Ref<InlineClassicScript> create(ScriptElement&);
+ 
+-    bool isClassicScript() const final { return true; }
+-    bool isModuleScript() const final { return false; }
++    ScriptType scriptType() const final { return ScriptType::Classic; }
+ 
+ private:
+     InlineClassicScript(const AtomString& nonce, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree);
+diff --git a/Source/WebCore/dom/LoadableClassicScript.cpp b/Source/WebCore/dom/LoadableClassicScript.cpp
+index cb52ac54b1e5e..0bd8774324911 100644
+--- a/Source/WebCore/dom/LoadableClassicScript.cpp
++++ b/Source/WebCore/dom/LoadableClassicScript.cpp
+@@ -28,6 +28,7 @@
+ 
+ #include "DefaultResourceLoadPriority.h"
+ #include "FetchIdioms.h"
++#include "LoadableImportMap.h"
+ #include "ScriptElement.h"
+ #include "ScriptSourceCode.h"
+ #include "SubresourceIntegrity.h"
+@@ -36,49 +37,56 @@
+ 
+ namespace WebCore {
+ 
+-Ref<LoadableClassicScript> LoadableClassicScript::create(const AtomString& nonce, const AtomString& integrityMetadata, ReferrerPolicy policy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
+-{
+-    return adoptRef(*new LoadableClassicScript(nonce, integrityMetadata, policy, crossOriginMode, charset, initiatorName, isInUserAgentShadowTree, isAsync));
+-}
+-
+-LoadableClassicScript::LoadableClassicScript(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy policy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
++LoadableNonModuleScriptBase::LoadableNonModuleScriptBase(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy policy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
+     : LoadableScript(nonce, policy, crossOriginMode, charset, initiatorName, isInUserAgentShadowTree)
+     , m_integrity(integrity)
+     , m_isAsync(isAsync)
+ {
+ }
+ 
+-LoadableClassicScript::~LoadableClassicScript()
++LoadableNonModuleScriptBase::~LoadableNonModuleScriptBase()
+ {
+     if (m_cachedScript)
+         m_cachedScript->removeClient(*this);
+ }
+ 
+-bool LoadableClassicScript::isLoaded() const
++bool LoadableNonModuleScriptBase::isLoaded() const
+ {
+     ASSERT(m_cachedScript);
+     return m_cachedScript->isLoaded();
+ }
+ 
+-std::optional<LoadableScript::Error> LoadableClassicScript::error() const
++bool LoadableNonModuleScriptBase::hasError() const
+ {
+     ASSERT(m_cachedScript);
+     if (m_error)
+-        return m_error;
++        return true;
+ 
+     if (m_cachedScript->errorOccurred())
+-        return Error { ErrorType::CachedScript, std::nullopt, std::nullopt };
++        return true;
++
++    return false;
++}
++
++std::optional<LoadableScript::Error> LoadableNonModuleScriptBase::takeError()
++{
++    ASSERT(m_cachedScript);
++    if (m_error)
++        return std::exchange(m_error, { });
++
++    if (m_cachedScript->errorOccurred())
++        return Error { ErrorType::Fetch, { }, { } };
+ 
+     return std::nullopt;
+ }
+ 
+-bool LoadableClassicScript::wasCanceled() const
++bool LoadableNonModuleScriptBase::wasCanceled() const
+ {
+     ASSERT(m_cachedScript);
+     return m_cachedScript->wasCanceled();
+ }
+ 
+-void LoadableClassicScript::notifyFinished(CachedResource& resource, const NetworkLoadMetrics&)
++void LoadableNonModuleScriptBase::notifyFinished(CachedResource& resource, const NetworkLoadMetrics&)
+ {
+     ASSERT(m_cachedScript);
+     if (resource.resourceError().isAccessControl()) {
+@@ -90,7 +98,7 @@ void LoadableClassicScript::notifyFinished(CachedResource& resource, const Netwo
+                 MessageLevel::Error,
+                 consoleMessage
+             },
+-            std::nullopt
++            { }
+         };
+     }
+ 
+@@ -102,7 +110,7 @@ void LoadableClassicScript::notifyFinished(CachedResource& resource, const Netwo
+                 MessageLevel::Error,
+                 makeString("Refused to execute ", m_cachedScript->url().stringCenterEllipsizedToLength(), " as script because \"X-Content-Type-Options: nosniff\" was given and its Content-Type is not a script MIME type.")
+             },
+-            std::nullopt
++            { }
+         };
+     }
+ 
+@@ -114,7 +122,7 @@ void LoadableClassicScript::notifyFinished(CachedResource& resource, const Netwo
+                 MessageLevel::Error,
+                 makeString("Refused to execute ", m_cachedScript->url().stringCenterEllipsizedToLength(), " as script because ", m_cachedScript->response().mimeType(), " is not a script MIME type.")
+             },
+-            std::nullopt
++            { }
+         };
+     }
+ 
+@@ -122,35 +130,46 @@ void LoadableClassicScript::notifyFinished(CachedResource& resource, const Netwo
+         m_error = Error {
+             ErrorType::FailedIntegrityCheck,
+             ConsoleMessage { MessageSource::Security, MessageLevel::Error, makeString("Cannot load script ", integrityMismatchDescription(resource, m_integrity)) },
+-            std::nullopt
++            { }
+         };
+     }
+ 
+     notifyClientFinished();
+ }
+ 
+-void LoadableClassicScript::execute(ScriptElement& scriptElement)
+-{
+-    ASSERT(!error());
+-    scriptElement.executeClassicScript(ScriptSourceCode(m_cachedScript.get(), JSC::SourceProviderSourceType::Program, *this));
+-}
+-
+-bool LoadableClassicScript::load(Document& document, const URL& sourceURL)
++bool LoadableNonModuleScriptBase::load(Document& document, const URL& sourceURL)
+ {
+     ASSERT(!m_cachedScript);
+ 
+     auto priority = [&]() -> std::optional<ResourceLoadPriority> {
+-        if (m_isAsync)
++        if (isAsync())
+             return DefaultResourceLoadPriority::asyncScript;
+         // Use default.
+         return { };
+     };
+ 
+-    m_cachedScript = requestScriptWithCache(document, sourceURL, crossOriginMode(), String { m_integrity }, priority());
++    m_weakDocument = &document;
++    m_cachedScript = requestScriptWithCache(document, sourceURL, crossOriginMode(), String { integrity() }, priority());
+     if (!m_cachedScript)
+         return false;
+     m_cachedScript->addClient(*this);
+     return true;
+ }
+ 
++Ref<LoadableClassicScript> LoadableClassicScript::create(const AtomString& nonce, const AtomString& integrityMetadata, ReferrerPolicy policy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
++{
++    return adoptRef(*new LoadableClassicScript(nonce, integrityMetadata, policy, crossOriginMode, charset, initiatorName, isInUserAgentShadowTree, isAsync));
++}
++
++LoadableClassicScript::LoadableClassicScript(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy policy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
++    : LoadableNonModuleScriptBase(nonce, integrity, policy, crossOriginMode, charset, initiatorName, isInUserAgentShadowTree, isAsync)
++{
++}
++
++void LoadableClassicScript::execute(ScriptElement& scriptElement)
++{
++    ASSERT(!m_error);
++    scriptElement.executeClassicScript(ScriptSourceCode(m_cachedScript.get(), JSC::SourceProviderSourceType::Program, *this));
++}
++
+ }
+diff --git a/Source/WebCore/dom/LoadableClassicScript.h b/Source/WebCore/dom/LoadableClassicScript.h
+index 9c8ec0aaec580..9f7a306ef374b 100644
+--- a/Source/WebCore/dom/LoadableClassicScript.h
++++ b/Source/WebCore/dom/LoadableClassicScript.h
+@@ -37,35 +37,49 @@ namespace WebCore {
+ // A CachedResourceHandle alone does not prevent the underlying CachedResource
+ // from purging its data buffer. This class holds a client until this class is
+ // destroyed in order to guarantee that the data buffer will not be purged.
+-class LoadableClassicScript final : public LoadableScript, private CachedResourceClient {
++class LoadableNonModuleScriptBase : public LoadableScript, protected CachedResourceClient {
+ public:
+-    virtual ~LoadableClassicScript();
++    virtual ~LoadableNonModuleScriptBase();
+ 
+-    static Ref<LoadableClassicScript> create(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
+     bool isLoaded() const final;
+-    std::optional<Error> error() const final;
++    bool hasError() const final;
++    std::optional<Error> takeError() final;
+     bool wasCanceled() const final;
+ 
++    Document* document() { return m_weakDocument.get(); }
+     CachedScript& cachedScript() { return *m_cachedScript; }
+ 
+-    bool isClassicScript() const final { return true; }
+-    bool isModuleScript() const final { return false; }
+-
+-    void execute(ScriptElement&) final;
+-
+     bool load(Document&, const URL&);
++    bool isAsync() const { return m_isAsync; }
++    const AtomString& integrity() const { return m_integrity; }
+ 
+-private:
+-    LoadableClassicScript(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
++protected:
++    LoadableNonModuleScriptBase(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
+ 
++private:
+     void notifyFinished(CachedResource&, const NetworkLoadMetrics&) final;
+ 
++protected:
+     CachedResourceHandle<CachedScript> m_cachedScript { };
++    WeakPtr<Document, WeakPtrImplWithEventTargetData> m_weakDocument;
+     std::optional<Error> m_error { std::nullopt };
+     const AtomString m_integrity;
+     bool m_isAsync { false };
+ };
+ 
++
++class LoadableClassicScript final : public LoadableNonModuleScriptBase {
++public:
++    static Ref<LoadableClassicScript> create(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
++
++    ScriptType scriptType() const final { return ScriptType::Classic; }
++
++    void execute(ScriptElement&) final;
++
++private:
++    LoadableClassicScript(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
++};
++
+ }
+ 
+ SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::LoadableClassicScript)
+diff --git a/Source/WebCore/dom/LoadableImportMap.cpp b/Source/WebCore/dom/LoadableImportMap.cpp
+new file mode 100644
+index 0000000000000..705cd31b6a484
+--- /dev/null
++++ b/Source/WebCore/dom/LoadableImportMap.cpp
+@@ -0,0 +1,55 @@
++/*
++ * Copyright (C) 2022 Apple, Inc. All Rights Reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "LoadableImportMap.h"
++
++#include "DefaultResourceLoadPriority.h"
++#include "FetchIdioms.h"
++#include "ScriptElement.h"
++#include "ScriptSourceCode.h"
++#include "SubresourceIntegrity.h"
++#include <wtf/NeverDestroyed.h>
++#include <wtf/text/StringImpl.h>
++
++namespace WebCore {
++
++Ref<LoadableImportMap> LoadableImportMap::create(const AtomString& nonce, const AtomString& integrityMetadata, ReferrerPolicy policy, const AtomString& crossOriginMode, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
++{
++    return adoptRef(*new LoadableImportMap(nonce, integrityMetadata, policy, crossOriginMode, initiatorName, isInUserAgentShadowTree, isAsync));
++}
++
++LoadableImportMap::LoadableImportMap(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy policy, const AtomString& crossOriginMode, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync)
++    : LoadableNonModuleScriptBase(nonce, integrity, policy, crossOriginMode, "utf-8"_s, initiatorName, isInUserAgentShadowTree, isAsync)
++{
++}
++
++void LoadableImportMap::execute(ScriptElement& scriptElement)
++{
++    ASSERT(!m_error);
++    scriptElement.registerImportMap(ScriptSourceCode(m_cachedScript.get(), JSC::SourceProviderSourceType::ImportMap, *this));
++}
++
++}
+diff --git a/Source/WebCore/dom/LoadableImportMap.h b/Source/WebCore/dom/LoadableImportMap.h
+new file mode 100644
+index 0000000000000..f8eca95b1c2fe
+--- /dev/null
++++ b/Source/WebCore/dom/LoadableImportMap.h
+@@ -0,0 +1,57 @@
++/*
++ * Copyright (C) 2022 Apple, Inc. All Rights Reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "CachedResourceClient.h"
++#include "CachedResourceHandle.h"
++#include "CachedScript.h"
++#include "Document.h"
++#include "LoadableClassicScript.h"
++#include "ReferrerPolicy.h"
++#include <wtf/TypeCasts.h>
++
++namespace WebCore {
++
++// A CachedResourceHandle alone does not prevent the underlying CachedResource
++// from purging its data buffer. This class holds a client until this class is
++// destroyed in order to guarantee that the data buffer will not be purged.
++class LoadableImportMap final : public LoadableNonModuleScriptBase {
++public:
++    static Ref<LoadableImportMap> create(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
++
++    ScriptType scriptType() const final { return ScriptType::ImportMap; }
++
++    void execute(ScriptElement&) final;
++
++private:
++    LoadableImportMap(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const AtomString& initiatorName, bool isInUserAgentShadowTree, bool isAsync);
++};
++
++}
++
++SPECIALIZE_TYPE_TRAITS_BEGIN(WebCore::LoadableImportMap)
++    static bool isType(const WebCore::LoadableScript& script) { return script.isImportMap(); }
++SPECIALIZE_TYPE_TRAITS_END()
+diff --git a/Source/WebCore/dom/LoadableModuleScript.cpp b/Source/WebCore/dom/LoadableModuleScript.cpp
+index cb39ef6038e52..c9ee67be4bfef 100644
+--- a/Source/WebCore/dom/LoadableModuleScript.cpp
++++ b/Source/WebCore/dom/LoadableModuleScript.cpp
+@@ -52,9 +52,14 @@ bool LoadableModuleScript::isLoaded() const
+     return m_isLoaded;
+ }
+ 
+-std::optional<LoadableScript::Error> LoadableModuleScript::error() const
++bool LoadableModuleScript::hasError() const
+ {
+-    return m_error;
++    return !!m_error;
++}
++
++std::optional<LoadableScript::Error> LoadableModuleScript::takeError()
++{
++    return std::exchange(m_error, std::nullopt);
+ }
+ 
+ bool LoadableModuleScript::wasCanceled() const
+diff --git a/Source/WebCore/dom/LoadableModuleScript.h b/Source/WebCore/dom/LoadableModuleScript.h
+index 0068e2d0cf53a..6b819df18d0e0 100644
+--- a/Source/WebCore/dom/LoadableModuleScript.h
++++ b/Source/WebCore/dom/LoadableModuleScript.h
+@@ -40,16 +40,14 @@ class LoadableModuleScript final : public LoadableScript {
+     static Ref<LoadableModuleScript> create(const AtomString& nonce, const AtomString& integrity, ReferrerPolicy, const AtomString& crossOriginMode, const String& charset, const AtomString& initiatorName, bool isInUserAgentShadowTree);
+ 
+     bool isLoaded() const final;
+-    std::optional<Error> error() const final;
++    bool hasError() const final;
++    std::optional<Error> takeError() final;
+     bool wasCanceled() const final;
+ 
+-    bool isClassicScript() const final { return false; }
+-    bool isModuleScript() const final { return true; }
++    ScriptType scriptType() const final { return ScriptType::Module; }
+ 
+     void execute(ScriptElement&) final;
+ 
+-    void setError(Error&&);
+-
+     void notifyLoadCompleted(UniquedStringImpl&);
+     void notifyLoadFailed(LoadableScript::Error&&);
+     void notifyLoadWasCanceled();
+diff --git a/Source/WebCore/dom/LoadableScript.h b/Source/WebCore/dom/LoadableScript.h
+index 69d3390b81320..44e649bf2bdac 100644
+--- a/Source/WebCore/dom/LoadableScript.h
++++ b/Source/WebCore/dom/LoadableScript.h
+@@ -28,6 +28,7 @@
+ #include "ScriptElementCachedScriptFetcher.h"
+ #include <JavaScriptCore/ConsoleTypes.h>
+ #include <JavaScriptCore/JSCJSValue.h>
++#include <JavaScriptCore/Strong.h>
+ #include <wtf/HashCountedSet.h>
+ #include <wtf/text/WTFString.h>
+ 
+@@ -38,12 +39,14 @@ class ScriptElement;
+ 
+ class LoadableScript : public ScriptElementCachedScriptFetcher {
+ public:
+-    enum class ErrorType {
+-        CachedScript,
++    enum class ErrorType : uint8_t {
++        Fetch,
+         CrossOriginLoad,
+         MIMEType,
+         Nosniff,
+         FailedIntegrityCheck,
++        Resolve,
++        Script,
+     };
+ 
+     struct ConsoleMessage {
+@@ -55,13 +58,14 @@ class LoadableScript : public ScriptElementCachedScriptFetcher {
+     struct Error {
+         ErrorType type;
+         std::optional<ConsoleMessage> consoleMessage;
+-        std::optional<JSC::JSValue> errorValue;
++        JSC::Strong<JSC::Unknown> errorValue;
+     };
+ 
+     virtual ~LoadableScript() = default;
+ 
+     virtual bool isLoaded() const = 0;
+-    virtual std::optional<Error> error() const = 0;
++    virtual bool hasError() const = 0;
++    virtual std::optional<Error> takeError() = 0;
+     virtual bool wasCanceled() const = 0;
+ 
+     virtual void execute(ScriptElement&) = 0;
+diff --git a/Source/WebCore/dom/PendingScript.cpp b/Source/WebCore/dom/PendingScript.cpp
+index 2f986822af3ae..4e80ccbf35970 100644
+--- a/Source/WebCore/dom/PendingScript.cpp
++++ b/Source/WebCore/dom/PendingScript.cpp
+@@ -79,9 +79,9 @@ bool PendingScript::isLoaded() const
+     return m_loadableScript && m_loadableScript->isLoaded();
+ }
+ 
+-bool PendingScript::error() const
++bool PendingScript::hasError() const
+ {
+-    return m_loadableScript && m_loadableScript->error();
++    return m_loadableScript && m_loadableScript->hasError();
+ }
+ 
+ void PendingScript::setClient(PendingScriptClient& client)
+diff --git a/Source/WebCore/dom/PendingScript.h b/Source/WebCore/dom/PendingScript.h
+index fc758d07dd60d..1706979096fdb 100644
+--- a/Source/WebCore/dom/PendingScript.h
++++ b/Source/WebCore/dom/PendingScript.h
+@@ -58,7 +58,7 @@ class PendingScript final : public RefCounted<PendingScript>, public LoadableScr
+     bool needsLoading() const { return loadableScript(); }
+ 
+     bool isLoaded() const;
+-    bool error() const;
++    bool hasError() const;
+ 
+     void notifyFinished(LoadableScript&) override;
+ 
+diff --git a/Source/WebCore/dom/ScriptElement.cpp b/Source/WebCore/dom/ScriptElement.cpp
+index 56db2452e3761..b67d4234b47e8 100644
+--- a/Source/WebCore/dom/ScriptElement.cpp
++++ b/Source/WebCore/dom/ScriptElement.cpp
+@@ -33,6 +33,7 @@
+ #include "DocumentInlines.h"
+ #include "ElementInlines.h"
+ #include "Event.h"
++#include "EventLoop.h"
+ #include "EventNames.h"
+ #include "Frame.h"
+ #include "FrameLoader.h"
+@@ -42,6 +43,7 @@
+ #include "IgnoreDestructiveWriteCountIncrementer.h"
+ #include "InlineClassicScript.h"
+ #include "LoadableClassicScript.h"
++#include "LoadableImportMap.h"
+ #include "LoadableModuleScript.h"
+ #include "MIMETypeRegistry.h"
+ #include "ModuleFetchParameters.h"
+@@ -56,6 +58,8 @@
+ #include "ScriptableDocumentParser.h"
+ #include "Settings.h"
+ #include "TextNodeTraversal.h"
++#include <JavaScriptCore/ImportMap.h>
++#include <wtf/Scope.h>
+ #include <wtf/SortedArrayMap.h>
+ #include <wtf/StdLibExtras.h>
+ #include <wtf/SystemTracing.h>
+@@ -66,18 +70,9 @@ static const auto maxUserGesturePropagationTime = 1_s;
+ 
+ ScriptElement::ScriptElement(Element& element, bool parserInserted, bool alreadyStarted)
+     : m_element(element)
+-    , m_startLineNumber(OrdinalNumber::beforeFirst())
+     , m_parserInserted(parserInserted ? ParserInserted::Yes : ParserInserted::No)
+-    , m_isExternalScript(false)
+     , m_alreadyStarted(alreadyStarted)
+-    , m_haveFiredLoad(false)
+-    , m_errorOccurred(false)
+-    , m_willBeParserExecuted(false)
+-    , m_readyToBeParserExecuted(false)
+-    , m_willExecuteWhenDocumentFinishedParsing(false)
+     , m_forceAsync(!parserInserted)
+-    , m_willExecuteInOrder(false)
+-    , m_isModuleScript(false)
+     , m_creationTime(MonotonicTime::now())
+     , m_userGestureToken(UserGestureIndicator::currentUserGesture())
+ {
+@@ -139,7 +134,7 @@ void ScriptElement::dispatchErrorEvent()
+ }
+ 
+ // https://html.spec.whatwg.org/multipage/scripting.html#prepare-a-script
+-std::optional<ScriptElement::ScriptType> ScriptElement::determineScriptType(LegacyTypeSupport supportLegacyTypes) const
++std::optional<ScriptType> ScriptElement::determineScriptType(LegacyTypeSupport supportLegacyTypes) const
+ {
+     // FIXME: isLegacySupportedJavaScriptLanguage() is not valid HTML5. It is used here to maintain backwards compatibility with existing layout tests. The specific violations are:
+     // - Allowing type=javascript. type= should only support MIME types, such as text/javascript.
+@@ -174,6 +169,12 @@ std::optional<ScriptElement::ScriptType> ScriptElement::determineScriptType(Lega
+     // Setting the attribute to an ASCII case-insensitive match for the string "module" means that the script is a module script.
+     if (equalLettersIgnoringASCIICase(type, "module"_s))
+         return ScriptType::Module;
++
++    // https://wicg.github.io/import-maps/#integration-prepare-a-script
++    // If the script block’s type string is an ASCII case-insensitive match for the string "importmap", the script’s type is "importmap".
++    if (equalLettersIgnoringASCIICase(type, "importmap"_s))
++        return ScriptType::ImportMap;
++
+     return std::nullopt;
+ }
+ 
+@@ -205,7 +206,7 @@ bool ScriptElement::prepareScript(const TextPosition& scriptStartPosition, Legac
+         scriptType = result.value();
+     else
+         return false;
+-    m_isModuleScript = scriptType == ScriptType::Module;
++    m_scriptType = scriptType;
+ 
+     if (wasParserInserted) {
+         m_parserInserted = ParserInserted::Yes;
+@@ -242,15 +243,36 @@ bool ScriptElement::prepareScript(const TextPosition& scriptStartPosition, Legac
+     else
+         m_characterEncoding = document.charset();
+ 
+-    if (scriptType == ScriptType::Classic) {
++    switch (scriptType) {
++    case ScriptType::Classic: {
+         if (hasSourceAttribute()) {
+             if (!requestClassicScript(sourceAttributeValue()))
+                 return false;
+         }
+-    } else {
+-        ASSERT(scriptType == ScriptType::Module);
++        break;
++    }
++    case ScriptType::Module: {
+         if (!requestModuleScript(scriptStartPosition))
+             return false;
++        break;
++    }
++    case ScriptType::ImportMap: {
++        // If the element’s node document's acquiring import maps is false, then queue a task to fire an event named error at the element, and return.
++        RefPtr<Frame> frame = m_element.document().frame();
++        if (!frame || !frame->script().isAcquiringImportMaps()) {
++            m_element.document().eventLoop().queueTask(TaskSource::DOMManipulation, [this, element = Ref<Element>(m_element)] {
++                dispatchErrorEvent();
++            });
++            return false;
++        }
++        frame->script().setAcquiringImportMaps();
++        if (hasSourceAttribute()) {
++            if (!requestImportMap(*frame, sourceAttributeValue()))
++                return false;
++        } else
++            frame->script().setPendingImportMaps();
++        break;
++    }
+     }
+ 
+     // All the inlined module script is handled by requestModuleScript. It produces LoadableModuleScript and inlined module script
+@@ -274,13 +296,16 @@ bool ScriptElement::prepareScript(const TextPosition& scriptStartPosition, Legac
+         ASSERT(hasAsyncAttribute() || m_forceAsync);
+         document.scriptRunner().queueScriptForExecution(*this, *m_loadableScript, ScriptRunner::ASYNC_EXECUTION);
+     } else if (!hasSourceAttribute() && m_parserInserted == ParserInserted::Yes && !document.haveStylesheetsLoaded()) {
+-        ASSERT(scriptType == ScriptType::Classic);
++        ASSERT(scriptType == ScriptType::Classic || scriptType == ScriptType::ImportMap);
+         m_willBeParserExecuted = true;
+         m_readyToBeParserExecuted = true;
+     } else {
+-        ASSERT(scriptType == ScriptType::Classic);
++        ASSERT(scriptType == ScriptType::Classic || scriptType == ScriptType::ImportMap);
+         TextPosition position = document.isInDocumentWrite() ? TextPosition() : scriptStartPosition;
+-        executeClassicScript(ScriptSourceCode(sourceText, URL(document.url()), position, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(*this)));
++        if (scriptType == ScriptType::Classic)
++            executeClassicScript(ScriptSourceCode(sourceText, URL(document.url()), position, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(*this)));
++        else
++            registerImportMap(ScriptSourceCode(sourceText, URL(document.url()), position, JSC::SourceProviderSourceType::ImportMap));
+     }
+ 
+     return true;
+@@ -310,7 +335,7 @@ bool ScriptElement::requestClassicScript(const String& sourceURL)
+     if (m_loadableScript)
+         return true;
+ 
+-    callOnMainThread([this, element = Ref<Element>(m_element)] {
++    m_element.document().eventLoop().queueTask(TaskSource::DOMManipulation, [this, element = Ref<Element>(m_element)] {
+         dispatchErrorEvent();
+     });
+     return false;
+@@ -346,7 +371,7 @@ bool ScriptElement::requestModuleScript(const TextPosition& scriptStartPosition)
+         m_loadableScript = WTFMove(script);
+         if (auto* frame = m_element.document().frame()) {
+             auto& script = downcast<LoadableModuleScript>(*m_loadableScript.get());
+-            frame->script().loadModuleScript(script, moduleScriptRootURL.string(), script.parameters());
++            frame->script().loadModuleScript(script, moduleScriptRootURL, script.parameters());
+         }
+         return true;
+     }
+@@ -370,6 +395,37 @@ bool ScriptElement::requestModuleScript(const TextPosition& scriptStartPosition)
+     return true;
+ }
+ 
++bool ScriptElement::requestImportMap(Frame& frame, const String& sourceURL)
++{
++    ASSERT(m_element.isConnected());
++    ASSERT(!m_loadableScript);
++    if (!stripLeadingAndTrailingHTMLSpaces(sourceURL).isEmpty()) {
++        auto script = LoadableImportMap::create(m_element.nonce(), m_element.attributeWithoutSynchronization(HTMLNames::integrityAttr), referrerPolicy(),
++            m_element.attributeWithoutSynchronization(HTMLNames::crossoriginAttr), m_element.localName(), m_element.isInUserAgentShadowTree(), hasAsyncAttribute());
++
++        auto scriptURL = m_element.document().completeURL(sourceURL);
++        m_element.document().willLoadScriptElement(scriptURL);
++
++        const auto& contentSecurityPolicy = *m_element.document().contentSecurityPolicy();
++        if (!contentSecurityPolicy.allowNonParserInsertedScripts(scriptURL, URL(), m_startLineNumber, m_element.nonce(), String(), m_parserInserted))
++            return false;
++
++        frame.script().setPendingImportMaps();
++        if (script->load(m_element.document(), scriptURL)) {
++            m_loadableScript = WTFMove(script);
++            m_isExternalScript = true;
++        }
++    }
++
++    if (m_loadableScript)
++        return true;
++
++    m_element.document().eventLoop().queueTask(TaskSource::DOMManipulation, [this, element = Ref<Element>(m_element)] {
++        dispatchErrorEvent();
++    });
++    return false;
++}
++
+ void ScriptElement::executeClassicScript(const ScriptSourceCode& sourceCode)
+ {
+     RELEASE_ASSERT_WITH_SECURITY_IMPLICATION(ScriptDisallowedScope::InMainThread::isScriptAllowed() || !isInWebProcess());
+@@ -380,7 +436,7 @@ void ScriptElement::executeClassicScript(const ScriptSourceCode& sourceCode)
+ 
+     if (!m_isExternalScript) {
+         ASSERT(m_element.document().contentSecurityPolicy());
+-        const ContentSecurityPolicy& contentSecurityPolicy = *m_element.document().contentSecurityPolicy();
++        const auto& contentSecurityPolicy = *m_element.document().contentSecurityPolicy();
+         if (!contentSecurityPolicy.allowNonParserInsertedScripts(URL(), m_element.document().url(), m_startLineNumber, m_element.nonce(), sourceCode.source(), m_parserInserted))
+             return;
+ 
+@@ -401,11 +457,48 @@ void ScriptElement::executeClassicScript(const ScriptSourceCode& sourceCode)
+     WTFEndSignpost(this, "Execute Script Element");
+ }
+ 
++void ScriptElement::registerImportMap(const ScriptSourceCode& sourceCode)
++{
++    // https://wicg.github.io/import-maps/#integration-register-an-import-map
++
++    ASSERT(m_alreadyStarted);
++    ASSERT(scriptType() == ScriptType::ImportMap);
++
++    RefPtr<Frame> frame = m_element.document().frame();
++
++    auto scopedExit = WTF::makeScopeExit([&] {
++        if (frame)
++            frame->script().clearPendingImportMaps();
++    });
++
++    if (sourceCode.isEmpty()) {
++        dispatchErrorEvent();
++        return;
++    }
++
++    if (!m_isExternalScript) {
++        ASSERT(m_element.document().contentSecurityPolicy());
++        const auto& contentSecurityPolicy = *m_element.document().contentSecurityPolicy();
++        if (!contentSecurityPolicy.allowNonParserInsertedScripts(URL(), m_element.document().url(), m_startLineNumber, m_element.nonce(), sourceCode.source(), m_parserInserted))
++            return;
++
++        if (!contentSecurityPolicy.allowInlineScript(m_element.document().url().string(), m_startLineNumber, sourceCode.source(), m_element, m_element.nonce(), m_element.isInUserAgentShadowTree()))
++            return;
++    }
++
++    if (!frame)
++        return;
++
++    WTFBeginSignpost(this, "Register ImportMap", "registering import-map from URL: %" PRIVATE_LOG_STRING " async: %d defer: %d", m_isExternalScript ? sourceCode.url().string().utf8().data() : "inline", hasAsyncAttribute(), hasDeferAttribute());
++    frame->script().registerImportMap(sourceCode, m_element.document().baseURL());
++    WTFEndSignpost(this, "Register ImportMap");
++}
++
+ void ScriptElement::executeModuleScript(LoadableModuleScript& loadableModuleScript)
+ {
+     // https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-block
+ 
+-    ASSERT(!loadableModuleScript.error());
++    ASSERT(!loadableModuleScript.hasError());
+ 
+     auto& document = m_element.document();
+     auto* frame = document.frame();
+@@ -433,24 +526,48 @@ void ScriptElement::dispatchLoadEventRespectingUserGestureIndicator()
+ 
+ void ScriptElement::executeScriptAndDispatchEvent(LoadableScript& loadableScript)
+ {
+-    if (std::optional<LoadableScript::Error> error = loadableScript.error()) {
+-        if (error->errorValue) {
+-            // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
+-            // An error value is present when there is a load failure that was
+-            // not triggered during fetching. In this case, we need to report
+-            // the exception to the global object.
+-            if (auto* frame = m_element.document().frame())
+-                frame->script().reportExceptionFromScriptError(error.value(), loadableScript.isModuleScript());
+-        } else {
++    if (auto error = loadableScript.takeError()) {
++        // There are three types of errors in script loading, fetch error, parse error, and script error.
++        // 1. Fetch error dispatches an error event on <script> tag, but not on window.
++        // 2. Parse error dispatches an error event on window, but not on <script>. And
++        //    it still dispatches a load event on <script>.
++        // 3. Script error dispatches an error event on window.
++        switch (error->type) {
++        // Fetch error
++        case LoadableScript::ErrorType::Fetch:
++        case LoadableScript::ErrorType::CrossOriginLoad:
++        case LoadableScript::ErrorType::MIMEType:
++        case LoadableScript::ErrorType::Nosniff:
++        case LoadableScript::ErrorType::FailedIntegrityCheck: {
+             // https://html.spec.whatwg.org/multipage/scripting.html#execute-the-script-block
+             // When the script is "null" due to a fetch error, an error event
+             // should be dispatched for the script element.
+             if (std::optional<LoadableScript::ConsoleMessage> message = error->consoleMessage)
+                 m_element.document().addConsoleMessage(message->source, message->level, message->message);
+             dispatchErrorEvent();
++            break;
++        }
++
++        // Parse error
++        case LoadableScript::ErrorType::Resolve: {
++            if (auto* frame = m_element.document().frame())
++                frame->script().reportExceptionFromScriptError(error.value(), loadableScript.isModuleScript());
++            dispatchLoadEventRespectingUserGestureIndicator();
++            break;
++        }
++
++        // Script error
++        case LoadableScript::ErrorType::Script: {
++            // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
++            // An error value is present when there is a load failure that was
++            // not triggered during fetching. In this case, we need to report
++            // the exception to the global object.
++            if (auto* frame = m_element.document().frame())
++                frame->script().reportExceptionFromScriptError(error.value(), loadableScript.isModuleScript());
++            break;
++        }
+         }
+     } else if (!loadableScript.wasCanceled()) {
+-        ASSERT(!loadableScript.error());
+         loadableScript.execute(*this);
+         dispatchLoadEventRespectingUserGestureIndicator();
+     }
+@@ -458,18 +575,31 @@ void ScriptElement::executeScriptAndDispatchEvent(LoadableScript& loadableScript
+ 
+ void ScriptElement::executePendingScript(PendingScript& pendingScript)
+ {
+-    if (m_element.document().identifier() != m_preparationTimeDocumentIdentifier) {
+-        m_element.document().addConsoleMessage(MessageSource::Security, MessageLevel::Error, "Not executing script because it moved between documents during fetching"_s);
+-        return;
++    auto* loadableScript = pendingScript.loadableScript();
++    RefPtr<Document> document { &m_element.document() };
++    if (document->identifier() != m_preparationTimeDocumentIdentifier) {
++        document->addConsoleMessage(MessageSource::Security, MessageLevel::Error, "Not executing script because it moved between documents during fetching"_s);
++        if (loadableScript) {
++            if (auto* loadableImportMap = dynamicDowncast<LoadableImportMap>(loadableScript))
++                document = loadableImportMap->document();
++        }
++    } else {
++        if (loadableScript)
++            executeScriptAndDispatchEvent(*loadableScript);
++        else {
++            ASSERT(!pendingScript.hasError());
++            ASSERT_WITH_MESSAGE(scriptType() == ScriptType::Classic || scriptType() == ScriptType::ImportMap, "Module script always have a loadableScript pointer.");
++            if (scriptType() == ScriptType::Classic)
++                executeClassicScript(ScriptSourceCode(scriptContent(), URL(m_element.document().url()), pendingScript.startingPosition(), JSC::SourceProviderSourceType::Program, InlineClassicScript::create(*this)));
++            else
++                registerImportMap(ScriptSourceCode(scriptContent(), URL(m_element.document().url()), pendingScript.startingPosition(), JSC::SourceProviderSourceType::ImportMap));
++            dispatchLoadEventRespectingUserGestureIndicator();
++        }
+     }
+ 
+-    if (auto* loadableScript = pendingScript.loadableScript())
+-        executeScriptAndDispatchEvent(*loadableScript);
+-    else {
+-        ASSERT(!pendingScript.error());
+-        ASSERT_WITH_MESSAGE(scriptType() == ScriptType::Classic, "Module script always have a loadableScript pointer.");
+-        executeClassicScript(ScriptSourceCode(scriptContent(), URL(m_element.document().url()), pendingScript.startingPosition(), JSC::SourceProviderSourceType::Program, InlineClassicScript::create(*this)));
+-        dispatchLoadEventRespectingUserGestureIndicator();
++    if (scriptType() == ScriptType::ImportMap && document) {
++        if (auto* frame = document->frame())
++            frame->script().clearPendingImportMaps();
+     }
+ }
+ 
+diff --git a/Source/WebCore/dom/ScriptElement.h b/Source/WebCore/dom/ScriptElement.h
+index 3e598849ef566..d75c4d67cec52 100644
+--- a/Source/WebCore/dom/ScriptElement.h
++++ b/Source/WebCore/dom/ScriptElement.h
+@@ -26,6 +26,7 @@
+ #include "LoadableScript.h"
+ #include "ReferrerPolicy.h"
+ #include "ScriptExecutionContextIdentifier.h"
++#include "ScriptType.h"
+ #include "UserGestureIndicator.h"
+ #include <wtf/MonotonicTime.h>
+ #include <wtf/text/TextPosition.h>
+@@ -53,6 +54,7 @@ class ScriptElement {
+     WEBCORE_EXPORT String scriptContent() const;
+     void executeClassicScript(const ScriptSourceCode&);
+     void executeModuleScript(LoadableModuleScript&);
++    void registerImportMap(const ScriptSourceCode&);
+ 
+     void executePendingScript(PendingScript&);
+ 
+@@ -73,9 +75,7 @@ class ScriptElement {
+     bool willExecuteInOrder() const { return m_willExecuteInOrder; }
+     LoadableScript* loadableScript() { return m_loadableScript.get(); }
+ 
+-    // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-type
+-    enum class ScriptType { Classic, Module };
+-    ScriptType scriptType() const { return m_isModuleScript ? ScriptType::Module : ScriptType::Classic; }
++    ScriptType scriptType() const { return m_scriptType; }
+ 
+     void ref();
+     void deref();
+@@ -112,6 +112,7 @@ class ScriptElement {
+ 
+     bool requestClassicScript(const String& sourceURL);
+     bool requestModuleScript(const TextPosition& scriptStartPosition);
++    bool requestImportMap(Frame&, const String& sourceURL);
+ 
+     virtual String sourceAttributeValue() const = 0;
+     virtual String charsetAttributeValue() const = 0;
+@@ -122,18 +123,18 @@ class ScriptElement {
+     virtual ReferrerPolicy referrerPolicy() const = 0;
+ 
+     Element& m_element;
+-    OrdinalNumber m_startLineNumber;
+-    ParserInserted m_parserInserted;
+-    bool m_isExternalScript : 1;
++    OrdinalNumber m_startLineNumber { OrdinalNumber::beforeFirst() };
++    ParserInserted m_parserInserted : bitWidthOfParserInserted;
++    bool m_isExternalScript : 1 { false };
+     bool m_alreadyStarted : 1;
+-    bool m_haveFiredLoad : 1;
+-    bool m_errorOccurred : 1;
+-    bool m_willBeParserExecuted : 1; // Same as "The parser will handle executing the script."
+-    bool m_readyToBeParserExecuted : 1;
+-    bool m_willExecuteWhenDocumentFinishedParsing : 1;
++    bool m_haveFiredLoad : 1 { false };
++    bool m_errorOccurred : 1 { false };
++    bool m_willBeParserExecuted : 1 { false }; // Same as "The parser will handle executing the script."
++    bool m_readyToBeParserExecuted : 1 { false };
++    bool m_willExecuteWhenDocumentFinishedParsing : 1 { false };
+     bool m_forceAsync : 1;
+-    bool m_willExecuteInOrder : 1;
+-    bool m_isModuleScript : 1;
++    bool m_willExecuteInOrder : 1 { false };
++    ScriptType m_scriptType : bitWidthOfScriptType { ScriptType::Classic };
+     String m_characterEncoding;
+     String m_fallbackCharacterEncoding;
+     RefPtr<LoadableScript> m_loadableScript;
+diff --git a/Source/WebCore/dom/ScriptElementCachedScriptFetcher.h b/Source/WebCore/dom/ScriptElementCachedScriptFetcher.h
+index 49d09e1a9b4ca..cfb3e191ef261 100644
+--- a/Source/WebCore/dom/ScriptElementCachedScriptFetcher.h
++++ b/Source/WebCore/dom/ScriptElementCachedScriptFetcher.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include "CachedScriptFetcher.h"
++#include "ScriptType.h"
+ 
+ namespace WebCore {
+ 
+@@ -35,8 +36,10 @@ class ScriptElementCachedScriptFetcher : public CachedScriptFetcher {
+ 
+     virtual CachedResourceHandle<CachedScript> requestModuleScript(Document&, const URL& sourceURL, String&& integrity) const;
+ 
+-    virtual bool isClassicScript() const = 0;
+-    virtual bool isModuleScript() const = 0;
++    virtual ScriptType scriptType() const = 0;
++    bool isClassicScript() const { return scriptType() == ScriptType::Classic; }
++    bool isModuleScript() const { return scriptType() == ScriptType::Module; }
++    bool isImportMap() const { return scriptType() == ScriptType::ImportMap; }
+ 
+     const String& crossOriginMode() const { return m_crossOriginMode; }
+ 
+diff --git a/Source/WebCore/dom/ScriptType.h b/Source/WebCore/dom/ScriptType.h
+new file mode 100644
+index 0000000000000..e36af4f447913
+--- /dev/null
++++ b/Source/WebCore/dom/ScriptType.h
+@@ -0,0 +1,36 @@
++/*
++ * Copyright (C) 2022 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++namespace WebCore {
++
++// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-type
++// https://wicg.github.io/import-maps/#integration-prepare-a-script
++enum class ScriptType : uint8_t { Classic, Module, ImportMap };
++static constexpr unsigned bitWidthOfScriptType = 2;
++static_assert(static_cast<unsigned>(ScriptType::ImportMap) <= ((1U << bitWidthOfScriptType) - 1));
++
++}
+diff --git a/Source/WebCore/html/HTMLScriptElement.h b/Source/WebCore/html/HTMLScriptElement.h
+index aefff0eb94628..7b7da3edda517 100644
+--- a/Source/WebCore/html/HTMLScriptElement.h
++++ b/Source/WebCore/html/HTMLScriptElement.h
+@@ -51,7 +51,7 @@ class HTMLScriptElement final : public HTMLElement, public ScriptElement {
+     using HTMLElement::ref;
+     using HTMLElement::deref;
+ 
+-    static bool supports(StringView type) { return type == "classic"_s || type == "module"_s; }
++    static bool supports(StringView type) { return type == "classic"_s || type == "module"_s || type == "importmap"_s; }
+ 
+ private:
+     HTMLScriptElement(const QualifiedName&, Document&, bool wasInsertedByParser, bool alreadyStarted);
+diff --git a/Source/WebCore/html/parser/CSSPreloadScanner.cpp b/Source/WebCore/html/parser/CSSPreloadScanner.cpp
+index e5985056a7fb6..d29af92543570 100644
+--- a/Source/WebCore/html/parser/CSSPreloadScanner.cpp
++++ b/Source/WebCore/html/parser/CSSPreloadScanner.cpp
+@@ -229,7 +229,7 @@ void CSSPreloadScanner::emitRule()
+         if (!url.isEmpty() && hasValidImportConditions(conditions)) {
+             URL baseElementURL; // FIXME: This should be passed in from the HTMLPreloadScanner via scan(): without it we will get relative URLs wrong.
+             // FIXME: Should this be including the charset in the preload request?
+-            m_requests->append(makeUnique<PreloadRequest>("css"_s, url, baseElementURL, CachedResource::Type::CSSStyleSheet, String(), PreloadRequest::ModuleScript::No, ReferrerPolicy::EmptyString));
++            m_requests->append(makeUnique<PreloadRequest>("css"_s, url, baseElementURL, CachedResource::Type::CSSStyleSheet, String(), ScriptType::Classic, ReferrerPolicy::EmptyString));
+         }
+         m_state = Initial;
+     } else if (equalLettersIgnoringASCIICase(rule, "charset"_s))
+diff --git a/Source/WebCore/html/parser/HTMLPreloadScanner.cpp b/Source/WebCore/html/parser/HTMLPreloadScanner.cpp
+index b11ea9d2c2dad..7fa3b6f2e63db 100644
+--- a/Source/WebCore/html/parser/HTMLPreloadScanner.cpp
++++ b/Source/WebCore/html/parser/HTMLPreloadScanner.cpp
+@@ -168,7 +168,7 @@ class TokenPreloadScanner::StartTagScanner {
+         if (HTMLImageElement::hasLazyLoadableAttributeValue(m_lazyloadAttribute))
+             return nullptr;
+ 
+-        auto request = makeUnique<PreloadRequest>(initiatorFor(m_tagId), m_urlToLoad, predictedBaseURL, type.value(), m_mediaAttribute, m_moduleScript, m_referrerPolicy);
++        auto request = makeUnique<PreloadRequest>(initiatorFor(m_tagId), m_urlToLoad, predictedBaseURL, type.value(), m_mediaAttribute, m_scriptType, m_referrerPolicy);
+         request->setCrossOriginMode(m_crossOriginMode);
+         request->setNonce(m_nonceAttribute);
+         request->setScriptIsAsync(m_scriptIsAsync);
+@@ -248,7 +248,10 @@ class TokenPreloadScanner::StartTagScanner {
+             break;
+         case TagId::Script:
+             if (match(attributeName, typeAttr)) {
+-                m_moduleScript = equalLettersIgnoringASCIICase(attributeValue, "module"_s) ? PreloadRequest::ModuleScript::Yes : PreloadRequest::ModuleScript::No;
++                if (equalLettersIgnoringASCIICase(attributeValue, "module"_s))
++                    m_scriptType = ScriptType::Module;
++                else if (equalLettersIgnoringASCIICase(attributeValue, "importmap"_s))
++                    m_scriptType = ScriptType::ImportMap;
+                 break;
+             } else if (match(attributeName, nonceAttr)) {
+                 m_nonceAttribute = WTFMove(attributeValue);
+@@ -374,7 +377,7 @@ class TokenPreloadScanner::StartTagScanner {
+         if (m_tagId == TagId::Input && !m_inputIsImage)
+             return false;
+ 
+-        if (m_tagId == TagId::Script && m_moduleScript == PreloadRequest::ModuleScript::No && m_scriptIsNomodule)
++        if (m_tagId == TagId::Script && m_scriptType != ScriptType::Module && m_scriptIsNomodule)
+             return false;
+ 
+         return true;
+@@ -403,7 +406,7 @@ class TokenPreloadScanner::StartTagScanner {
+     bool m_scriptIsNomodule { false };
+     bool m_scriptIsAsync { false };
+     float m_deviceScaleFactor;
+-    PreloadRequest::ModuleScript m_moduleScript { PreloadRequest::ModuleScript::No };
++    ScriptType m_scriptType { ScriptType::Classic };
+     ReferrerPolicy m_referrerPolicy { ReferrerPolicy::EmptyString };
+ };
+ 
+diff --git a/Source/WebCore/html/parser/HTMLResourcePreloader.cpp b/Source/WebCore/html/parser/HTMLResourcePreloader.cpp
+index a513002161b90..c3885cf240b55 100644
+--- a/Source/WebCore/html/parser/HTMLResourcePreloader.cpp
++++ b/Source/WebCore/html/parser/HTMLResourcePreloader.cpp
+@@ -57,7 +57,7 @@ CachedResourceRequest PreloadRequest::resourceRequest(Document& document)
+         options.contentSecurityPolicyImposition = ContentSecurityPolicyImposition::SkipPolicyCheck;
+ 
+     String crossOriginMode = m_crossOriginMode;
+-    if (m_moduleScript == ModuleScript::Yes) {
++    if (m_scriptType == ScriptType::Module) {
+         if (crossOriginMode.isNull())
+             crossOriginMode = ScriptElementCachedScriptFetcher::defaultCrossOriginModeForModule;
+     }
+@@ -66,7 +66,7 @@ CachedResourceRequest PreloadRequest::resourceRequest(Document& document)
+     auto request = createPotentialAccessControlRequest(completeURL(document), WTFMove(options), document, crossOriginMode);
+     request.setInitiator(m_initiator);
+ 
+-    if (m_scriptIsAsync && m_resourceType == CachedResource::Type::Script && m_moduleScript == ModuleScript::No)
++    if (m_scriptIsAsync && m_resourceType == CachedResource::Type::Script && m_scriptType == ScriptType::Classic)
+         request.setPriority(DefaultResourceLoadPriority::asyncScript);
+ 
+     return request;
+diff --git a/Source/WebCore/html/parser/HTMLResourcePreloader.h b/Source/WebCore/html/parser/HTMLResourcePreloader.h
+index 8daf9343ac0b8..be7b54c2b52bd 100644
+--- a/Source/WebCore/html/parser/HTMLResourcePreloader.h
++++ b/Source/WebCore/html/parser/HTMLResourcePreloader.h
+@@ -27,23 +27,20 @@
+ 
+ #include "CachedResource.h"
+ #include "CachedResourceRequest.h"
++#include "ScriptType.h"
+ 
+ namespace WebCore {
+ 
+ class PreloadRequest {
+     WTF_MAKE_FAST_ALLOCATED;
+ public:
+-    enum class ModuleScript {
+-        Yes,
+-        No,
+-    };
+-    PreloadRequest(ASCIILiteral initiator, const String& resourceURL, const URL& baseURL, CachedResource::Type resourceType, const String& mediaAttribute, ModuleScript moduleScript, const ReferrerPolicy& referrerPolicy)
++    PreloadRequest(ASCIILiteral initiator, const String& resourceURL, const URL& baseURL, CachedResource::Type resourceType, const String& mediaAttribute, ScriptType scriptType, const ReferrerPolicy& referrerPolicy)
+         : m_initiator(initiator)
+         , m_resourceURL(resourceURL)
+         , m_baseURL(baseURL.isolatedCopy())
+         , m_resourceType(resourceType)
+         , m_mediaAttribute(mediaAttribute)
+-        , m_moduleScript(moduleScript)
++        , m_scriptType(scriptType)
+         , m_referrerPolicy(referrerPolicy)
+     {
+     }
+@@ -70,7 +67,7 @@ class PreloadRequest {
+     String m_crossOriginMode;
+     String m_nonceAttribute;
+     bool m_scriptIsAsync { false };
+-    ModuleScript m_moduleScript;
++    ScriptType m_scriptType;
+     ReferrerPolicy m_referrerPolicy;
+ };
+ 
+diff --git a/Source/WebCore/html/parser/HTMLScriptRunner.cpp b/Source/WebCore/html/parser/HTMLScriptRunner.cpp
+index 4acb22c5beef8..de40f217ca306 100644
+--- a/Source/WebCore/html/parser/HTMLScriptRunner.cpp
++++ b/Source/WebCore/html/parser/HTMLScriptRunner.cpp
+@@ -258,8 +258,12 @@ void HTMLScriptRunner::runScript(ScriptElement& scriptElement, const TextPositio
+     else if (scriptElement.readyToBeParserExecuted()) {
+         if (m_scriptNestingLevel == 1)
+             m_parserBlockingScript = PendingScript::create(scriptElement, scriptStartPosition);
+-        else
+-            scriptElement.executeClassicScript(ScriptSourceCode(scriptElement.element().textContent(), documentURLForScriptExecution(m_document.get()), scriptStartPosition, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(scriptElement)));
++        else {
++            if (scriptElement.scriptType() == ScriptType::Classic)
++                scriptElement.executeClassicScript(ScriptSourceCode(scriptElement.element().textContent(), documentURLForScriptExecution(m_document.get()), scriptStartPosition, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(scriptElement)));
++            else
++                scriptElement.registerImportMap(ScriptSourceCode(scriptElement.element().textContent(), documentURLForScriptExecution(m_document.get()), scriptStartPosition, JSC::SourceProviderSourceType::ImportMap));
++        }
+     } else
+         requestParsingBlockingScript(scriptElement);
+ }
+diff --git a/Source/WebCore/page/csp/ContentSecurityPolicy.h b/Source/WebCore/page/csp/ContentSecurityPolicy.h
+index 74d722bcf2c61..d2a1b0e614ee7 100644
+--- a/Source/WebCore/page/csp/ContentSecurityPolicy.h
++++ b/Source/WebCore/page/csp/ContentSecurityPolicy.h
+@@ -66,6 +66,9 @@ struct ContentSecurityPolicyClient;
+ struct ReportingClient;
+ 
+ enum class ParserInserted : bool { No, Yes };
++static constexpr unsigned bitWidthOfParserInserted = 1;
++static_assert(static_cast<unsigned>(ParserInserted::Yes) <= ((1U << bitWidthOfParserInserted) - 1));
++
+ enum class LogToConsole : bool { No, Yes };
+ enum class CheckUnsafeHashes : bool { No, Yes };
+ 
+diff --git a/Source/WebCore/workers/WorkerOrWorkletScriptController.cpp b/Source/WebCore/workers/WorkerOrWorkletScriptController.cpp
+index 1d17c4db304c1..fb67db54987e4 100644
+--- a/Source/WebCore/workers/WorkerOrWorkletScriptController.cpp
++++ b/Source/WebCore/workers/WorkerOrWorkletScriptController.cpp
+@@ -310,9 +310,9 @@ bool WorkerOrWorkletScriptController::loadModuleSynchronously(WorkerScriptFetche
+                     switch (static_cast<ModuleFetchFailureKind>(failureKindValue.asInt32())) {
+                     case ModuleFetchFailureKind::WasPropagatedError:
+                         protector->notifyLoadFailed(LoadableScript::Error {
+-                            LoadableScript::ErrorType::CachedScript,
+-                            std::nullopt,
+-                            std::nullopt
++                            LoadableScript::ErrorType::Fetch,
++                            { },
++                            { }
+                         });
+                         break;
+                     // For a fetch error that was not propagated from further in the
+@@ -320,13 +320,26 @@ bool WorkerOrWorkletScriptController::loadModuleSynchronously(WorkerScriptFetche
+                     // include an error value as it should not be reported.
+                     case ModuleFetchFailureKind::WasFetchError:
+                         protector->notifyLoadFailed(LoadableScript::Error {
+-                            LoadableScript::ErrorType::CachedScript,
++                            LoadableScript::ErrorType::Fetch,
+                             LoadableScript::ConsoleMessage {
+                                 MessageSource::JS,
+                                 MessageLevel::Error,
+                                 retrieveErrorMessage(*globalObject, vm, errorValue, scope),
+                             },
+-                            std::nullopt
++                            { }
++                        });
++                        break;
++                    case ModuleFetchFailureKind::WasResolveError:
++                        protector->notifyLoadFailed(LoadableScript::Error {
++                            LoadableScript::ErrorType::Resolve,
++                            LoadableScript::ConsoleMessage {
++                                MessageSource::JS,
++                                MessageLevel::Error,
++                                retrieveErrorMessage(*globalObject, vm, errorValue, scope),
++                            },
++                            // The error value may need to be propagated here as it is in
++                            // ScriptController in the future.
++                            { }
+                         });
+                         break;
+                     case ModuleFetchFailureKind::WasCanceled:
+@@ -338,7 +351,7 @@ bool WorkerOrWorkletScriptController::loadModuleSynchronously(WorkerScriptFetche
+             }
+ 
+             protector->notifyLoadFailed(LoadableScript::Error {
+-                LoadableScript::ErrorType::CachedScript,
++                LoadableScript::ErrorType::Script,
+                 LoadableScript::ConsoleMessage {
+                     MessageSource::JS,
+                     MessageLevel::Error,
+@@ -346,7 +359,7 @@ bool WorkerOrWorkletScriptController::loadModuleSynchronously(WorkerScriptFetche
+                 },
+                 // The error value may need to be propagated here as it is in
+                 // ScriptController in the future.
+-                std::nullopt
++                { }
+             });
+             return JSValue::encode(jsUndefined());
+         });
+@@ -429,7 +442,7 @@ void WorkerOrWorkletScriptController::loadAndEvaluateModule(const URL& moduleURL
+     auto parameters = ModuleFetchParameters::create(JSC::ScriptFetchParameters::Type::JavaScript, emptyString(), /* isTopLevelModule */ true);
+     auto scriptFetcher = WorkerScriptFetcher::create(WTFMove(parameters), credentials, globalScope()->destination(), globalScope()->referrerPolicy());
+     {
+-        auto& promise = JSExecState::loadModule(globalObject, moduleURL.string(), JSC::JSScriptFetchParameters::create(vm, scriptFetcher->parameters()), JSC::JSScriptFetcher::create(vm, { scriptFetcher.ptr() }));
++        auto& promise = JSExecState::loadModule(globalObject, moduleURL, JSC::JSScriptFetchParameters::create(vm, scriptFetcher->parameters()), JSC::JSScriptFetcher::create(vm, { scriptFetcher.ptr() }));
+ 
+         auto task = createSharedTask<void(std::optional<Exception>&&)>([completionHandler = WTFMove(completionHandler)](std::optional<Exception>&& exception) mutable {
+             completionHandler(WTFMove(exception));
+@@ -486,6 +499,7 @@ void WorkerOrWorkletScriptController::loadAndEvaluateModule(const URL& moduleURL
+                     String message = retrieveErrorMessageWithoutName(*globalObject, vm, object, catchScope);
+                     switch (static_cast<ModuleFetchFailureKind>(failureKindValue.asInt32())) {
+                     case ModuleFetchFailureKind::WasFetchError:
++                    case ModuleFetchFailureKind::WasResolveError:
+                         task->run(Exception { TypeError, message });
+                         break;
+                     case ModuleFetchFailureKind::WasPropagatedError:
+diff --git a/Source/WebCore/xml/parser/XMLDocumentParserLibxml2.cpp b/Source/WebCore/xml/parser/XMLDocumentParserLibxml2.cpp
+index 8469e21934526..a94cdccf3e52d 100644
+--- a/Source/WebCore/xml/parser/XMLDocumentParserLibxml2.cpp
++++ b/Source/WebCore/xml/parser/XMLDocumentParserLibxml2.cpp
+@@ -910,9 +910,12 @@ void XMLDocumentParser::endElementNs()
+         // FIXME: Script execution should be shared between
+         // the libxml2 and Qt XMLDocumentParser implementations.
+ 
+-        if (scriptElement.readyToBeParserExecuted())
+-            scriptElement.executeClassicScript(ScriptSourceCode(scriptElement.scriptContent(), URL(document()->url()), m_scriptStartPosition, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(scriptElement)));
+-        else if (scriptElement.willBeParserExecuted() && scriptElement.loadableScript()) {
++        if (scriptElement.readyToBeParserExecuted()) {
++            if (scriptElement.scriptType() == ScriptType::Classic)
++                scriptElement.executeClassicScript(ScriptSourceCode(scriptElement.scriptContent(), URL(document()->url()), m_scriptStartPosition, JSC::SourceProviderSourceType::Program, InlineClassicScript::create(scriptElement)));
++            else
++                scriptElement.registerImportMap(ScriptSourceCode(scriptElement.scriptContent(), URL(document()->url()), m_scriptStartPosition, JSC::SourceProviderSourceType::ImportMap));
++        } else if (scriptElement.willBeParserExecuted() && scriptElement.loadableScript()) {
+             m_pendingScript = PendingScript::create(scriptElement, *scriptElement.loadableScript());
+             m_pendingScript->setClient(*this);
+ 
