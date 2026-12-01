@@ -1575,6 +1575,32 @@ rm -rf "/Applications/WebKit.app"
 echo "Done. WebKit has been uninstalled."
 EOF
 
+    # [leopard] System-wide TLS 1.2 (startergo/tls12-snow-leopard-merge release
+    # v1.0-tls12-snowleopard): a rebuilt Security.framework + securityd matched pair
+    # plus the trust-anchor bundle. Replaces the old per-app DYLD_INSERT shim.
+    cat > "$S/install TLS 1.2 (system-wide).command" <<'EOF'
+#!/bin/bash
+DIR="$(cd "$(dirname "$0")" && pwd)"
+R="$DIR/TLS 1.2 (system-wide)"
+SEC=/System/Library/Frameworks/Security.framework/Versions/A/Security
+[ -f "$R/install-release.sh" ] || { echo "ERROR: '$R' not found. Run this from the WebKit disk image."; exit 1; }
+echo "System-wide TLS 1.2 for Mac OS X 10.6.8"
+echo "Source: https://github.com/startergo/tls12-snow-leopard-merge (release v1.0-tls12-snowleopard)"
+echo ""
+( cd "$R" && shasum -c SHA1SUMS ) || { echo "ERROR: release files failed their checksums."; exit 1; }
+if [ "$(shasum "$SEC" | awk '{print $1}')" = "$(awk '$2=="Security"{print $1}' "$R/SHA1SUMS")" ] \
+   && [ -f /usr/local/SecurityPieces/ssl_anchors.pem ]; then
+    echo "This TLS 1.2 release is already installed -- nothing to do."
+    exit 0
+fi
+echo "This replaces /System/Library/Frameworks/Security.framework and /usr/sbin/securityd"
+echo "(the stock files are kept as Security.stock / securityd.stock for rollback),"
+echo "rebuilds the dyld shared cache and asks to reboot. It needs your admin password."
+read -p "Continue? [y/N] " ans
+case "$ans" in [yY]) ;; *) echo "Cancelled."; exit 0 ;; esac
+cd "$R" && sudo bash install-release.sh
+EOF
+
     chmod +x "$S/"*.command
     ok "Install scripts created in $S/"
 }
@@ -1588,6 +1614,20 @@ phase10_dmg() {
     rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
     cp -R "$BUILD_DIR/WebKit.app" "$STAGE/"
     cp -R "$BUILD_DIR/scripts/"*.command "$STAGE/" 2>/dev/null || true
+    local TLSREL="$PROJECT_ROOT/bundle/tls12-system"
+    if [ ! -f "$TLSREL/Security" ] && command -v gh >/dev/null 2>&1; then
+        mkdir -p "$TLSREL"
+        gh release download v1.0-tls12-snowleopard -R startergo/tls12-snow-leopard-merge -D "$TLSREL" --clobber >/dev/null 2>&1 || true
+    fi
+    if [ -f "$TLSREL/Security" ] && ( cd "$TLSREL" && shasum -c SHA1SUMS >/dev/null 2>&1 ); then
+        mkdir -p "$STAGE/TLS 1.2 (system-wide)"
+        cp "$TLSREL"/{Security,securityd,ssl_anchors.pem,install-release.sh,SHA1SUMS,SHA256SUMS} "$STAGE/TLS 1.2 (system-wide)/"
+        info "  System-wide TLS 1.2 release staged (bundle/tls12-system)"
+    else
+        rm -f "$STAGE/install TLS 1.2 (system-wide).command"
+        info "  (TLS 1.2 release not found/verified at bundle/tls12-system - DMG built without it)"
+    fi
+
     cat > "$STAGE/Readme.txt" <<READEOF
 WebKit ${VERSION} for Mac OS X 10.6 Snow Leopard (x86_64)
 ========================================================
@@ -1620,7 +1660,17 @@ STEP 1 — Put Safari 5.0.5 in /Applications
 
   (Verify: Safari > About Safari should read 5.0.5.)
 
-STEP 2 — Install this WebKit build
+STEP 2 — System-wide TLS 1.2 (once per machine; skip if already installed)
+  Snow Leopard's stock Security.framework stops at TLS 1.0, so most HTTPS sites
+  fail without it. Run "install TLS 1.2 (system-wide).command". It verifies the
+  release checksums, replaces Security.framework + securityd with the TLS 1.2
+  build (keeping the stock files as Security.stock / securityd.stock), stages the
+  trust anchors in /usr/local/SecurityPieces, rebuilds the dyld cache and offers
+  to reboot. It says so and exits if this release is already installed.
+  Source, build instructions and rollback steps:
+    https://github.com/startergo/tls12-snow-leopard-merge
+
+STEP 3 — Install this WebKit build
   1. Run "install.command" (or drag WebKit.app to /Applications).
   2. Run "enable advanced features.command" to enable WebGL, accelerated
      compositing, etc. in Safari.
@@ -1653,8 +1703,8 @@ REQUIREMENTS
 ------------
 - Mac OS X 10.6 Snow Leopard (x86_64)
 - For modern HTTPS: the system-wide TLS 1.2 Security.framework backport
-  (not part of this package). Media playback uses the built-in FFmpeg backend;
-  no GStreamer runtime is needed.
+  (included: "install TLS 1.2 (system-wide).command", see STEP 2). Media
+  playback uses the built-in FFmpeg backend; no GStreamer runtime is needed.
 - Safari 5.0.5 in /Applications (WebKit1), NOT Safari 5.1.x (WK2). See
   INSTALLATION Step 1 to downgrade from the stock 10.6 Safari 5.1.10.
 - Pacifist 3.0.10 (http://www.charlessoft.com) if you prefer a GUI to the
