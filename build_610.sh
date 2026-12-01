@@ -45,8 +45,13 @@ PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
 SDK_NAME="MacOSX10.6.sdk"
 SDK_DIR="$PROJECT_ROOT/sdk/MacOSX-SDKs/$SDK_NAME"
 
-SOURCE_DIR="$PROJECT_ROOT/sources_610"          # 605 source (pinned branch)
-BUILD_DIR="$PROJECT_ROOT/build-610"             # 605 build tree (separate from 604)
+# WK_BROWSER_SOURCE_DIR / WK_BROWSER_BUILD_DIR: build a git WORKTREE of sources_610 into its own build
+# dir (offline WebCore gate for agent branches). Worktree mode never touches the source tree: phase 2
+# (which reverts and cleans the tree before applying patches) is skipped, because a worktree branched
+# from sl-port-610-final already carries the patches as commits.
+SOURCE_DIR="${WK_BROWSER_SOURCE_DIR:-$PROJECT_ROOT/sources_610}"          # 605 source (pinned branch)
+BUILD_DIR="${WK_BROWSER_BUILD_DIR:-$PROJECT_ROOT/build-610}"             # 605 build tree (separate from 604)
+WORKTREE_MODE=false; [ -n "${WK_BROWSER_SOURCE_DIR:-}" ] && WORKTREE_MODE=true
 STAMP_DIR="$BUILD_DIR/stamps"
 PATCH_DIR="$PROJECT_ROOT/patches-610"           # minimal branch-dependent patches
 VERSION="610.1.15"
@@ -73,13 +78,14 @@ ok()    { echo -e "${GREEN}[OK]${NC}    $*"; }
 warn()  { echo -e "${YELLOW}[WARN]${NC}  $*"; }
 err()   { echo -e "${RED}[ERROR]${NC} $*" >&2; }
 
-CLEAN=false; PATCHES_ONLY=false; PACKAGE_ONLY=false; FORCE_CLEAN=false
+CLEAN=false; PATCHES_ONLY=false; PACKAGE_ONLY=false; FORCE_CLEAN=false; NO_DMG=false
 for arg in "$@"; do
     case "$arg" in
         --clean)        CLEAN=true ;;
         --force-clean)  FORCE_CLEAN=true ;;
         --patches)      PATCHES_ONLY=true ;;
         --package-only) PACKAGE_ONLY=true ;;
+        --no-dmg)       NO_DMG=true ;;   # stop after phase 8 (WebKit.app with frameworks)
         -h|--help) sed -n '2,40p' "$0"; exit 0 ;;
         *) err "Unknown argument: $arg"; exit 1 ;;
     esac
@@ -1728,6 +1734,9 @@ main() {
     echo "========================================================"
     echo ""
 
+    if $WORKTREE_MODE && { $CLEAN || $FORCE_CLEAN; }; then
+        err "--clean/--force-clean are refused in worktree mode (they would revert the worktree)"; exit 1
+    fi
     if $CLEAN; then
         info "Cleaning 605 build tree..."
         rm -rf "$BUILD_DIR"; mkdir -p "$BUILD_DIR" "$STAMP_DIR" "$BUILD_DIR/cmake"
@@ -1741,7 +1750,7 @@ main() {
         phase0_prerequisites
         phase1_icu
         phase1_libcxx
-        phase2_patches
+        if $WORKTREE_MODE; then info "Worktree mode: phase 2 skipped (source tree is never reverted)"; else phase2_patches; fi
         if $PATCHES_ONLY; then ok "Patches applied. Exiting (--patches)."; exit 0; fi
         phase3_stubs
         phase4_cmake
@@ -1751,6 +1760,7 @@ main() {
     fi
 
     phase8_package
+    if $NO_DMG; then ok "Stopped after phase 8 (--no-dmg): $BUILD_DIR/WebKit.app"; return 0; fi
     phase9_scripts
     phase10_dmg
 

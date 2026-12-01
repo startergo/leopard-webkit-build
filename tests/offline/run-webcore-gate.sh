@@ -1,0 +1,60 @@
+#!/bin/bash
+# Offline WebCore gate: build a sources_610 worktree into its own browser build dir, deploy the
+# frameworks to the 10.6 test machine and run self-checking pages there with tools/webprobe
+# (an offscreen WebView driven over SSH; no GUI interaction, no installation).
+#   tests/offline/run-webcore-gate.sh <worktree> [--no-build] [--only PATTERN] [--host slmacpro]
+# Suites: tests/offline/webcore/css/[0-9]*.html (each sets window.RESULT = "PASS name" | "FAIL ...")
+#         tests/offline/webcore/github/index.html (GitHub CSS snapshot: per-sheet style-rule counts must
+#         reach 90% of oracle-counts.json, which was recorded with modern WebKit).
+# Exit: 0 all pass, 1 failures, 2 build/deploy failure.
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"; ROOT="$(cd "$HERE/../.." && pwd)"
+SRC=""; BUILD=1; ONLY=""; HOST="${WK_TEST_HOST:-slmacpro}"
+while [ $# -gt 0 ]; do case "$1" in --no-build) BUILD=0; shift;; --only) ONLY="$2"; shift 2;; --host) HOST="$2"; shift 2;; *) SRC="$1"; shift;; esac; done
+[ -n "$SRC" ] || { echo "usage: $0 <worktree> [--no-build] [--only PAT]"; exit 2; }
+SRC="$(cd "$SRC" && pwd)"; NAME="$(basename "$SRC")"; [ "$SRC" = "$ROOT/sources_610" ] && NAME=main
+OUT="$ROOT/build-610-$NAME"; [ $NAME = main ] && OUT="$ROOT/build-610"
+FW="$OUT/WebKit.app/Contents/Frameworks/10.6"; REMOTE="/tmp/wkgate"; RFW="$REMOTE/fw-$NAME"
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin:/opt/local/bin:$PATH"
+if [ $BUILD = 1 ]; then
+  mkdir -p "$OUT"; LOCK="$OUT/.gate.lock"
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    other="$(cat "$LOCK/pid" 2>/dev/null)"
+    if [ -n "$other" ] && kill -0 "$other" 2>/dev/null; then echo "error: another build of $OUT is already running (pid $other) - wait for it"; exit 2; fi
+    rm -rf "$LOCK"; mkdir "$LOCK"
+  fi
+  echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT
+  echo "=== building $NAME -> $OUT (log: $OUT/gate-build.log)"
+  if ! WK_BROWSER_SOURCE_DIR="$SRC" WK_BROWSER_BUILD_DIR="$OUT" nice -n 10 "$ROOT/build_610.sh" --no-dmg > "$OUT/gate-build.log" 2>&1; then
+    echo "BUILD FAILED. First errors:"; grep -E ' error: |FAILED:|\[ERROR\]' "$OUT/gate-build.log" | grep -v NSError | sed "s|$SRC/||" | head -15; exit 2
+  fi
+fi
+[ -d "$FW" ] || { echo "no frameworks at $FW (build first)"; exit 2; }
+echo "=== deploying frameworks to $HOST:$RFW"
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $REMOTE/github" || { echo "cannot reach $HOST"; exit 2; }
+rsync -a --delete "$FW/" "$HOST:$RFW/" && rsync -a "$HERE/webcore/css/" "$HOST:$REMOTE/css/" && rsync -a "$HERE/webcore/github/" "$HOST:$REMOTE/github/" \
+  && rsync -a "$HERE/webcore/webprobe" "$HOST:$REMOTE/webprobe" || { echo "deploy failed"; exit 2; }
+RUN="cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 60; exec @ARGV' ./webprobe"
+fails=0; ran=0
+for t in "$HERE"/webcore/css/[0-9]*.html; do
+  b="$(basename "$t" .html)"; [ -n "$ONLY" ] && [[ "$b" != *$ONLY* ]] && continue; ran=$((ran+1))
+  r="$(ssh -o BatchMode=yes "$HOST" "$RUN $REMOTE/css/$b.html window.RESULT 20 2>/dev/null")"
+  case "$r" in "PASS "*) echo "PASS $b";; *) echo "FAIL $b: ${r:-<no result / crash>}" | cut -c1-600; fails=$((fails+1));; esac
+done
+if [ -z "$ONLY" ] || [[ github == *$ONLY* ]]; then
+  ran=$((ran+1))
+  ssh -o BatchMode=yes "$HOST" "$RUN $REMOTE/github/index.html window.COUNTS 30 2>/dev/null" > "$OUT/github-counts.json"
+  if python3 - "$HERE/webcore/github/oracle-counts.json" "$OUT/github-counts.json" <<'PY'
+import json,sys
+o=json.load(open(sys.argv[1]))
+try: s=json.load(open(sys.argv[2]))
+except Exception: print("FAIL github-css: no result / crash"); sys.exit(1)
+short=[f"{k} {s.get(k,0)}/{v}" for k,v in sorted(o.items()) if s.get(k,0) < 0.9*v]
+tot=sum(s.values()); otot=sum(o.values())
+if short: print(f"FAIL github-css: {tot}/{otot} style rules; short: " + "; ".join(short)); sys.exit(1)
+print(f"PASS github-css ({tot}/{otot} style rules)")
+PY
+  then :; else fails=$((fails+1)); fi
+fi
+echo "== webcore gate ($NAME): $((ran-fails))/$ran passed"
+[ $fails = 0 ]

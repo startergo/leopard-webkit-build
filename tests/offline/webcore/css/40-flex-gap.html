@@ -1,0 +1,16 @@
+<!doctype html><html><head><title>40-flex-gap</title><script src="_check.js"></script>
+<style>
+.f { display: flex; width: 400px; } .f > div { width: 50px; height: 10px; flex: none; }
+#r { gap: 20px; } #c { flex-direction: column; row-gap: 7px; } #w { flex-wrap: wrap; width: 120px; gap: 5px 10px; }
+</style></head><body>
+<div class=f id=r><div id=r1></div><div id=r2></div><div id=r3></div></div>
+<div class=f id=c><div id=c1></div><div id=c2></div></div>
+<div class=f id=w><div id=w1></div><div id=w2></div><div id=w3></div></div>
+<script>
+function x(id){return document.getElementById(id).getBoundingClientRect().left} function y(id){return document.getElementById(id).getBoundingClientRect().top}
+check("row gap between items", x("r2") - x("r1"), 70); check("row gap third item", x("r3") - x("r2"), 70);
+check("column flex row-gap", y("c2") - y("c1"), 17);
+check("wrap: column-gap", x("w2") - x("w1"), 60); check("wrap: row-gap", y("w3") - y("w1"), 15);
+check("gap computed value", cs("r","column-gap"), "20px");
+done("40-flex-gap");
+</script></body></html>

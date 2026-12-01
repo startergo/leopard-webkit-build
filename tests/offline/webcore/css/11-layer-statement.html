@@ -1,0 +1,16 @@
+<!doctype html><html><head><title>11-layer-statement</title><script src="_check.js"></script>
+<style>
+@layer reset, base, components;
+@layer components { #a { color: rgb(0, 128, 0); } }
+@layer base { #a { color: rgb(255, 0, 0); } #b { color: rgb(0, 128, 0); } }
+@layer reset { #b { color: rgb(255, 0, 0); } }
+@layer { #c { color: rgb(0, 128, 0); } }
+#d { padding-left: 2px; }
+</style></head><body><p id=a>a</p><p id=b>b</p><p id=c>c</p><p id=d>d</p>
+<script>
+check("statement fixes order: components > base", cs("a","color"), "rgb(0, 128, 0)");
+check("statement fixes order: base > reset", cs("b","color"), "rgb(0, 128, 0)");
+check("anonymous @layer block applies", cs("c","color"), "rgb(0, 128, 0)");
+check("rules after statement parse", cs("d","padding-left"), "2px");
+done("11-layer-statement");
+</script></body></html>
