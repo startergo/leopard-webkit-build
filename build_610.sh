@@ -556,7 +556,7 @@ phase4_cmake() {
         -DENABLE_SUBTLE_CRYPTO=OFF -DENABLE_WEB_CRYPTO=OFF \
         -DENABLE_GEOLOCATION=ON -DENABLE_INDEXED_DATABASE=ON -DENABLE_3D_TRANSFORMS=ON \
         -DENABLE_SERVICE_CONTROLS=OFF -DENABLE_TELEPHONE_NUMBER_DETECTION=OFF \
-        -DENABLE_LEGACY_ENCRYPTED_MEDIA=OFF -DENABLE_MEDIA_SOURCE=ON \
+        -DENABLE_LEGACY_ENCRYPTED_MEDIA=OFF -DENABLE_MEDIA_SOURCE=ON -DLEOPARD_GSTREAMER=OFF -DUSE_GSTREAMER_GL=OFF \
         -DENABLE_ACCELERATED_2D_CANVAS=OFF -DENABLE_CONTENT_FILTERING=OFF \
         -DENABLE_ACCESSIBILITY=ON \
         "$SOURCE_DIR" 2>&1 | tee "$BUILD_DIR/cmake-configure.log"
@@ -1345,15 +1345,9 @@ export DYLD_FRAMEWORK_PATH="$FW_DIR"
 export DYLD_LIBRARY_PATH="$FW_DIR"
 export DYLD_FALLBACK_FRAMEWORK_PATH="/System/Library/Frameworks:/Library/Frameworks"
 export DYLD_FALLBACK_LIBRARY_PATH="/usr/lib:/usr/local/lib"
-# [leopard] Inject the TLS 1.2 shim so HTTPS sites requiring modern ciphers
-# (AES-GCM / TLS 1.2) work -- 10.6's stock Security stack only negotiates
-# TLS 1.0. The shim's load-time constructor patches the SSL functions. It is
-# x86_64-only, so Safari (a universal binary defaulting to i386 on 10.6) must
-# be pinned to x86_64 to match both our frameworks and the shim.
-TLS12_DYLIB="/usr/local/lib/libsecurity_ssl_tls12.dylib"
-if [ -f "$TLS12_DYLIB" ]; then
-    export DYLD_INSERT_LIBRARIES="$TLS12_DYLIB"
-fi
+# [leopard] TLS 1.2 comes from the system-wide Security.framework backport (no
+# DYLD_INSERT shim any more). Safari (universal, defaults to i386 on 10.6) is
+# pinned to x86_64 to match our frameworks.
 exec arch -x86_64 "/Applications/Safari.app/Contents/MacOS/Safari"
 LAUNCHER_EOF
     chmod +x "$MACOS_DIR/WebKit"
@@ -1565,13 +1559,6 @@ echo "Installing WebKit.app to /Applications..."
 rm -rf "/Applications/WebKit.app"
 cp -R "$DIR/WebKit.app" "/Applications/WebKit.app"
 echo "Done."
-if [ ! -f /Library/Frameworks/GStreamer.framework/Versions/1.0/lib/libgstreamer-1.0.0.dylib ]; then
-    echo ""
-    echo "WARNING: GStreamer runtime not found in /Library/Frameworks."
-    echo "The WebKit frameworks load it at launch -- without it Safari crashes"
-    echo "with 'Library not loaded: ...libgmodule-2.0.0.dylib'."
-    echo "Run \"install GStreamer.command\" from this disk image first."
-fi
 echo ""
 echo "IMPORTANT: this build uses the WebKit1 (WK1) engine and only loads into"
 echo "Safari 5.0.5 (the last pure-WebKit1 Safari). If /Applications/Safari.app is"
@@ -1588,55 +1575,6 @@ rm -rf "/Applications/WebKit.app"
 echo "Done. WebKit has been uninstalled."
 EOF
 
-    cat > "$S/enable TLS 1.2.command" <<'EOF'
-#!/bin/bash
-# Install the TLS 1.2 shim so WebKit.app's Safari negotiates AES-GCM / TLS 1.2
-# sites (10.6's stock Security stack only does TLS 1.0). WebKit.app's launcher
-# auto-loads it from /usr/local/lib when present.
-DIR="$(cd "$(dirname "$0")" && pwd)"
-echo "Installing TLS 1.2 shim to /usr/local/lib (requires your admin password)..."
-sudo mkdir -p /usr/local/lib
-sudo cp "$DIR/TLS12/libsecurity_ssl_tls12.dylib" /usr/local/lib/libsecurity_ssl_tls12.dylib
-echo "Done. Launch WebKit.app — HTTPS sites needing modern ciphers now work."
-EOF
-
-    cat > "$S/disable TLS 1.2.command" <<'EOF'
-#!/bin/bash
-echo "Removing the TLS 1.2 shim (requires your admin password)..."
-sudo rm -f /usr/local/lib/libsecurity_ssl_tls12.dylib
-echo "Done. WebKit.app falls back to stock 10.6 TLS 1.0."
-EOF
-
-    # [leopard] GStreamer runtime installer. The WK frameworks reference the
-    # GStreamer dylibs by absolute install name (/Library/Frameworks/GStreamer.
-    # framework/Versions/1.0/lib/*.dylib) inherited from dist/gst145-mirror,
-    # so the DMG ships the runtime framework and this script puts it where dyld
-    # expects it. Without it Safari dies at launch with "Library not loaded:
-    # .../libgmodule-2.0.0.dylib" (first ref in JavaScriptCore).
-    cat > "$S/install GStreamer.command" <<'EOF'
-#!/bin/bash
-DIR="$(cd "$(dirname "$0")" && pwd)"
-FW="/Library/Frameworks/GStreamer.framework"
-if [ -f "$FW/Versions/1.0/lib/libgstreamer-1.0.0.dylib" ]; then
-    echo "GStreamer runtime already present in /Library/Frameworks -- nothing to do."
-    exit 0
-fi
-SRC="$DIR/GStreamer/GStreamer.framework"
-if [ ! -d "$SRC" ]; then
-    echo "ERROR: $SRC not found. Run this script from the WebKit disk image."
-    exit 1
-fi
-echo "Installing GStreamer runtime to /Library/Frameworks (needs your admin password)..."
-sudo mkdir -p /Library/Frameworks
-sudo ditto "$SRC" "$FW"
-if [ -f "$FW/Versions/1.0/lib/libgstreamer-1.0.0.dylib" ]; then
-    echo "Done. GStreamer runtime installed."
-else
-    echo "ERROR: installation failed -- $FW is incomplete."
-    exit 1
-fi
-EOF
-
     chmod +x "$S/"*.command
     ok "Install scripts created in $S/"
 }
@@ -1650,23 +1588,6 @@ phase10_dmg() {
     rm -rf "$STAGE" "$DMG"; mkdir -p "$STAGE"
     cp -R "$BUILD_DIR/WebKit.app" "$STAGE/"
     cp -R "$BUILD_DIR/scripts/"*.command "$STAGE/" 2>/dev/null || true
-    mkdir -p "$STAGE/TLS12"
-    cp "$PROJECT_ROOT/bundle/tls12/libsecurity_ssl_tls12.dylib" "$STAGE/TLS12/" 2>/dev/null \
-        || info "  (TLS 1.2 dylib not found at bundle/tls12/ - DMG built without it)"
-
-    # [leopard] GStreamer runtime framework (pulled from the macmini reference
-    # install -- dist/gst145-mirror is link-time only, no plugins). Staged at
-    # DMG root; "install GStreamer.command" dittos it into /Library/Frameworks,
-    # which is exactly where the WK frameworks' absolute install names point.
-    mkdir -p "$STAGE/GStreamer"
-    if [ -d "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" ]; then
-        cp -R "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" "$STAGE/GStreamer/"
-        info "  GStreamer runtime framework staged (bundle/gstreamer, $(du -sh "$PROJECT_ROOT/bundle/gstreamer/GStreamer.framework" | awk '{print $1}'))"
-    else
-        info "  (GStreamer runtime not found at bundle/gstreamer/ - DMG built WITHOUT it;"
-        info "   target then needs /Library/Frameworks/GStreamer.framework or Safari crashes at launch)"
-    fi
-
     cat > "$STAGE/Readme.txt" <<READEOF
 WebKit ${VERSION} for Mac OS X 10.6 Snow Leopard (x86_64)
 ========================================================
@@ -1699,31 +1620,16 @@ STEP 1 — Put Safari 5.0.5 in /Applications
 
   (Verify: Safari > About Safari should read 5.0.5.)
 
-STEP 2 — Install the GStreamer runtime (required)
-  Run "install GStreamer.command". The WebKit frameworks load their media
-  stack from /Library/Frameworks/GStreamer.framework at launch; without it,
-  Safari dies immediately with "Dyld Error Message: Library not loaded:
-  /Library/Frameworks/GStreamer.framework/Versions/1.0/lib/libgmodule-2.0.0.dylib".
-  The script skips itself if the framework is already installed.
-
-STEP 3 — Install this WebKit build
-  1. Run "install.command" (or drag WebKit.app to /Applications). It prints a
-     warning if the GStreamer runtime from STEP 2 is not installed yet.
+STEP 2 — Install this WebKit build
+  1. Run "install.command" (or drag WebKit.app to /Applications).
   2. Run "enable advanced features.command" to enable WebGL, accelerated
      compositing, etc. in Safari.
-  3. (Optional) Run "enable TLS 1.2.command" for modern HTTPS. Snow Leopard's
-     stock TLS tops out at 1.0; this shim adds TLS 1.2 with AES-GCM and ECDSA,
-     so sites like google.com, github.com, and cnn.com load over HTTPS.
-     ("disable TLS 1.2.command" removes it.)
-  4. Launch /Applications/WebKit.app — it starts Safari 5.0.5 using the
+  3. Launch /Applications/WebKit.app — it starts Safari 5.0.5 using the
      updated WebKit frameworks.
 
 UNINSTALLATION
 --------------
-Run "uninstall.command" or delete /Applications/WebKit.app. The GStreamer
-framework installed by STEP 2 is shared and left in place; remove it manually
-with "sudo rm -rf /Library/Frameworks/GStreamer.framework" if nothing else
-needs it.
+Run "uninstall.command" or delete /Applications/WebKit.app.
 
 WHAT'S INCLUDED
 ---------------
@@ -1731,11 +1637,8 @@ WHAT'S INCLUDED
 - WebCore.framework         (${VERSION})
 - WebKit.framework          (${VERSION}, WebKitLegacy in the WebKit slot — 10.6 dyld)
 - WebKitLegacy.framework    (${VERSION})
-- GStreamer runtime         (1.4 framework — required; installed to /Library/Frameworks
-                             by "install GStreamer.command"; bundled in the GStreamer/ folder)
 - libc++ / libc++abi        (5.0.1)
 - ICU                       (62.2)
-- TLS 1.2 shim              (libsecurity_ssl_tls12.dylib — optional; AES-GCM/ECDSA HTTPS)
 
 NOTES
 -----
@@ -1749,6 +1652,9 @@ media features needing AVFoundation (10.7+) and WebGPU/Metal (10.11+) are off.
 REQUIREMENTS
 ------------
 - Mac OS X 10.6 Snow Leopard (x86_64)
+- For modern HTTPS: the system-wide TLS 1.2 Security.framework backport
+  (not part of this package). Media playback uses the built-in FFmpeg backend;
+  no GStreamer runtime is needed.
 - Safari 5.0.5 in /Applications (WebKit1), NOT Safari 5.1.x (WK2). See
   INSTALLATION Step 1 to downgrade from the stock 10.6 Safari 5.1.10.
 - Pacifist 3.0.10 (http://www.charlessoft.com) if you prefer a GUI to the
