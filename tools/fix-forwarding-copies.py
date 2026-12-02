@@ -7,7 +7,7 @@ different files, so `#pragma once` no longer dedups them -> "redefinition of 'X'
 Usage: fix-forwarding-copies.py <build-dir> <source-dir>
 """
 import os, sys
-build, src = sys.argv[1], sys.argv[2]
+build, src = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 fixed = 0
 for fw in ("WebCore", "JavaScriptCore", "WTF", "PAL"):
     d = os.path.join(build, "DerivedSources", "ForwardingHeaders", fw)
