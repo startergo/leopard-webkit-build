@@ -33,6 +33,33 @@ if [ $BUILD = 1 ]; then
   fi
 fi
 [ -d "$FW" ] || { echo "no frameworks at $FW (build first)"; exit 2; }
+# The frameworks link with -undefined dynamic_lookup, so a C++ function that is declared but never defined (or only
+# defined inline in a header the .cpp didn't include) links fine and kills the page at first call ("Symbol not found",
+# SIGTRAP). Catch that here: every undefined C++ symbol must be exported by one of our frameworks / libc++.
+UNRES="$(python3 - "$FW" <<'PY'
+import subprocess, sys, os, glob
+fw = sys.argv[1]
+def syms(args, path):
+    try: return subprocess.run(["nm"] + args + [path], capture_output=True, text=True).stdout.split()
+    except Exception: return []
+bins = [os.path.join(fw, n + ".framework", n) for n in ("JavaScriptCore", "WebCore", "WebKitLegacy", "WebKit")]
+bins = [b for b in bins if os.path.exists(b)] + glob.glob(os.path.join(fw, "*.dylib"))
+defined = set()
+for b in bins: defined.update(s for s in syms(["-gU", "-j"], b))
+bad = set()
+for b in bins:
+    for s in syms(["-u", "-j"], b):
+        if s.startswith("__ZN") and ("3JSC" in s[:12] or "7WebCore" in s[:14] or "3WTF" in s[:12]) and s not in defined:
+            bad.add((os.path.basename(b), s))
+for b, s in sorted(bad):
+    d = subprocess.run(["c++filt", s[1:]], capture_output=True, text=True).stdout.strip()
+    print("%s: %s" % (b, d))
+PY
+)"
+# Known pre-existing unresolved symbols of the shipping build (unused macOS-only UI paths) are listed in
+# webcore/unresolved-baseline.txt; anything NEW is reported.
+UNRES="$(printf '%s\n' "$UNRES" | grep -vxF -f "$HERE/webcore/unresolved-baseline.txt" | grep . )"
+if [ -n "$UNRES" ]; then echo "NEW UNRESOLVED C++ SYMBOLS (declared but never defined/exported - would crash with 'Symbol not found' at first call on 10.6):"; echo "$UNRES" | sed 's/^/  /'; fi
 echo "=== deploying frameworks to $HOST:$RFW"
 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $REMOTE/github $REMOTE/js" || { echo "cannot reach $HOST"; exit 2; }
 rsync -a --delete "$FW/" "$HOST:$RFW/" && rsync -a "$HERE/webcore/css/" "$HOST:$REMOTE/css/" && rsync -a "$HERE/webcore/github/" "$HOST:$REMOTE/github/" \
