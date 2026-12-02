@@ -1216,6 +1216,10 @@ phase6_build() {
         fi
     fi
 
+    # Same problem for headers from Source/<Fw>/ that changed after the initial normalization (a merge touching
+    # e.g. css/CSSRule.h makes ninja re-copy it as a full copy -> "redefinition of 'CSSRule'").
+    python3 "$PROJECT_ROOT/tools/fix-forwarding-copies.py" "$BUILD_DIR" "$SOURCE_DIR" | while read -r l; do info "  $l"; done
+
     set +e
     ninja -j"$JOBS" WebKitLegacy 2>&1 | tee -a "$BUILD_LOG"
     RC=${PIPESTATUS[0]}
