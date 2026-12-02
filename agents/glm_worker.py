@@ -40,9 +40,21 @@ import llm_client    # noqa: E402
 WORKTREE_ROOT = config.WORKTREE_ROOT
 TASKS_DIR = config.AGENTS_DIR / "tasks"
 MAX_TOOL_OUTPUT = int(os.environ.get("GLM_MAX_TOOL_OUTPUT", "20000"))
-CONTEXT_BUDGET_CHARS = int(os.environ.get("GLM_CONTEXT_BUDGET_CHARS", "450000"))
+# Ledger-window context model: each request = system + a header (task restart note + the worker's
+# own .agent/LEDGER.md + git state) + the turns since the window anchor. When the window passes the
+# budget, the anchor jumps forward to keep only the last KEEP_TURNS turns (the ledger carries the
+# rest). Jumping in chunks (not sliding every turn) keeps the request prefix stable between jumps.
+# 2026-11-30 tuning (replay of webkit + Ptolemy transcripts, work/ctx_sim3): 80K/6 turns/500-char old parts with
+# FROZEN shrinking (old parts are shrunk only at a jump, so between jumps the request only grows by appending and
+# the provider prompt cache serves the whole prefix) - ~20-40% fewer total and ~35% fewer uncached chars than
+# Ptolemy's compact+rollover, ~45% fewer total than the 150K first cut.
+CONTEXT_BUDGET_CHARS = int(os.environ.get("GLM_CONTEXT_BUDGET_CHARS", "80000"))
+KEEP_TURNS = int(os.environ.get("GLM_KEEP_TURNS", "6"))
+LEDGER_HEAD_CHARS, LEDGER_TAIL_CHARS = 4000, 4000
+LEDGER_STALE_TURNS = int(os.environ.get("GLM_LEDGER_STALE_TURNS", "12"))
+OLD_PART_CHARS = 500
 DEFAULT_CMD_TIMEOUT = 300
-MAX_CMD_TIMEOUT = 1800
+MAX_CMD_TIMEOUT = 10800  # full browser (WebCore) gate builds can exceed 1 h when two workers compile at once
 
 # Commands the agent may never run (it works in a git worktree on the user's machine).
 DENY = [
@@ -51,6 +63,7 @@ DENY = [
     r"\brm\s+-[a-zA-Z]*r[a-zA-Z]*\s+(/|~|\.\.|\$HOME)", r"\bsudo\b", r"\bcurl\b", r"\bwget\b",
     r"\bssh\b", r"\bscp\b", r"\bnc\b", r"\blaunchctl\b", r"\bdefaults\s+write\b",
     r"(^|\s)(cd|pushd)\s+(/|~|\.\.)", r"\bactivate_project\b",
+    r"\bpkill\b", r"\bkillall\b",   # 2026-11-30: `pkill -f lldb` killed the OTHER worker's clang (-debugger-tuning=lldb)
     r"\bbuild_610\.sh\b", r"\bninja\b", r"\bcmake\b", r"\brsync\b", r"\bosascript\b",
 ]
 
@@ -61,7 +74,7 @@ TOOLS = [
                     "add/commit/merge. Output is trimmed. Commands are killed after `timeout` seconds.",
      "input_schema": {"type": "object", "properties": {
          "command": {"type": "string"},
-         "timeout": {"type": "integer", "description": "seconds, default 300, max 1800"}},
+         "timeout": {"type": "integer", "description": "seconds, default 300, max 3600"}},
          "required": ["command"]}},
     {"name": "read_file",
      "description": "Read a text file inside the worktree, with line numbers. Use offset/limit for large files.",
@@ -112,7 +125,19 @@ Working rules:
   TODO placeholders. Match exact signatures of any API you call against the actual headers.
 - Verify with the gate your task file names; where the gate cannot cover something (other
   architectures, JIT tiers, the real browser), verify by careful reading and say so explicitly.
-- When finished, reply WITHOUT any tool call with your final report: what you changed and why,
+- LEDGER (mandatory): keep .agent/LEDGER.md (write_file it whole) as your durable memory. Your
+  conversation history is periodically DROPPED to save context; only the ledger, the code and git
+  survive. Keep it under ~6 KB with these sections:
+    ## Goal            (one paragraph: what "done" means for this task)
+    ## Done            (what is implemented: files + functions, committed or not)
+    ## Gate status     (last gate run: per mode, which tests pass/fail, build errors)
+    ## Current focus   (the bug/feature you are on right now, current hypothesis, evidence)
+    ## Dead ends       (approaches tried and rejected, and why - do not retry these)
+    ## Next steps      (ordered)
+  Update it every ~10 turns, after every gate run, before any long build/test, and whenever you
+  are told the context will be trimmed. Prefer few, well-aimed tool calls over many tiny ones.
+- When finished, reply WITHOUT any tool call with your final report, whose FIRST LINE is exactly
+  `FINAL REPORT` (a reply without tool calls that lacks that line is treated as a pause and you are told to continue): what you changed and why,
   the exact files + functions, the gate output, any MANUAL items outside your writable area,
   and what still needs build/runtime verification by the supervisor.
 
@@ -218,54 +243,92 @@ def block_to_dict(b):
     return {k: v for k, v in d.items() if v is not None}
 
 
-def compact(messages: list) -> None:
-    """Keep the conversation under budget: elide old tool results (newest kept intact)."""
-    def size():
-        return len(json.dumps(messages, default=str))
-    if size() <= CONTEXT_BUDGET_CHARS:
-        return
-    for msg in messages[1:-8]:
-        if msg["role"] != "user" or not isinstance(msg["content"], list):
+def _git(worktree, *a):
+    try:
+        return subprocess.run(["git", *a], cwd=worktree, capture_output=True, text=True, timeout=60).stdout.strip()
+    except Exception as e:  # noqa: BLE001
+        return f"(git {' '.join(a)} failed: {e})"
+
+
+def build_header(worktree: Path, intro: str) -> str:
+    ledger = worktree / ".agent" / "LEDGER.md"
+    led = ledger.read_text(errors="replace").strip() if ledger.exists() else \
+        "(no ledger yet - create .agent/LEDGER.md now, in the format the system prompt gives)"
+    if len(led) > LEDGER_HEAD_CHARS + LEDGER_TAIL_CHARS:      # (mesa-metal-host) head = state, tail = newest
+        led = (led[:LEDGER_HEAD_CHARS] + "\n\n[... middle of the ledger omitted - read_file it if needed ...]\n\n"
+               + led[-LEDGER_TAIL_CHARS:])
+    status = "\n".join(_git(worktree, "status", "--short").splitlines()[:60])
+    return (f"{intro}\n\n=== YOUR LEDGER (.agent/LEDGER.md) ===\n{led}\n\n"
+            f"=== git log --oneline -5 ===\n{_git(worktree, 'log', '--oneline', '-5')}\n\n"
+            f"=== git status --short ===\n{status}\n\n"
+            f"=== git diff --stat ===\n{_git(worktree, 'diff', '--stat')[-3000:]}")
+
+
+def _shrink_str(v):
+    return v if not isinstance(v, str) or len(v) <= OLD_PART_CHARS else \
+        v[:200] + f"\n[... {len(v) - 200} chars cut - TRUNCATED OLD OUTPUT, never copy this into a file; re-read the source ...]"
+
+
+def api_messages(messages: list, anchor: int, header: str, mark: int = 0) -> list:
+    """Request view (transcript untouched): header + turns since anchor. Thinking is kept only on the last
+    assistant turn (Ptolemy). Big tool inputs/outputs are shrunk only for messages before `mark`, which moves
+    only at a window jump - so between jumps every request is the previous one plus appended turns and the
+    prompt cache covers the whole prefix."""
+    win = json.loads(json.dumps(messages[anchor:], default=str))
+    last_asst = max((i for i, m in enumerate(win) if m["role"] == "assistant"), default=-1)
+    for i, msg in enumerate(win):
+        if not isinstance(msg["content"], list):
             continue
+        old = anchor + i < mark
+        parts = []
         for part in msg["content"]:
-            if part.get("type") == "tool_result" and isinstance(part.get("content"), str) \
-                    and len(part["content"]) > 400:
-                part["content"] = part["content"][:300] + "\n[older output elided to save context]"
-        if size() <= CONTEXT_BUDGET_CHARS:
-            return
+            t = part.get("type")
+            if t in ("thinking", "redacted_thinking") and i != last_asst:
+                continue
+            if old and t == "tool_result":
+                part["content"] = _shrink_str(part.get("content"))
+            if old and t == "tool_use" and isinstance(part.get("input"), dict):
+                part["input"] = {k: (v if not isinstance(v, str) or len(v) <= 400 else f"<{len(v)} chars, not shown here: read the file on disk for its current text before reusing or editing it>") for k, v in part["input"].items()}  # never show cut text the worker wrote: it gets copied back to disk
+            parts.append(part)
+        msg["content"] = parts or [{"type": "text", "text": "(no output)"}]
+    if win and win[0]["role"] == "user":     # (mesa-metal-host) never two user messages in a row
+        first = win.pop(0)
+        extra = first["content"] if isinstance(first["content"], str) else json.dumps(first["content"])[:4000]
+        return [{"role": "user", "content": header + "\n\n" + extra}] + win
+    return [{"role": "user", "content": header}] + win
 
 
-_KEY = {"i": 0, "client": None}
+def size_of(msgs) -> int:
+    return len(json.dumps(msgs, default=str))
 
 
-def _rotate_key():
-    """Switch to the next Z.AI key (ANTHROPIC_AUTH_TOKEN_2 ...); False when none is left."""
-    if llm_client.get_provider() != "glm":
-        return False
-    nxt = _KEY["i"] + 1
-    if nxt >= len(llm_client.glm_keys()):
-        return False
-    _KEY["i"], _KEY["client"] = nxt, llm_client.get_client(nxt)
-    print(f"  switched to Z.AI key #{nxt + 1}", flush=True)
-    return True
+def new_anchor(messages: list, anchor: int) -> int:
+    """Index of the assistant message that starts the last KEEP_TURNS turns."""
+    idx = [i for i in range(anchor, len(messages)) if messages[i]["role"] == "assistant"]
+    return idx[-KEEP_TURNS] if len(idx) > KEEP_TURNS else anchor
+
+
+
+
+def _zai_code(msg: str, code: str) -> bool:
+    # True when the provider error carries this Z.AI code ('[1308]' or 'code': '1308'). Never a bare
+    # substring test: request ids such as 20261130221113d69 contain digit runs like 1113 / 1308 / 1302.
+    import re as _re
+    return bool(_re.search(r"[\['\"]" + code + r"[\]'\"]", msg))
 
 
 def create_with_retry(client, **kwargs):
-    if _KEY["client"] is None:
-        _KEY["client"] = client
     delay = 5
     attempt = -1
     while True:
         attempt += 1
         try:
-            return _KEY["client"].messages.create(**kwargs)
+            return client.messages.create(**kwargs)
         except Exception as e:  # noqa: BLE001  (rate limits, overload, network)
             msg = str(e)
-            # usage window exhausted (1308) or no balance (1113) on this key: try the next key
-            if ("1308" in msg or "1113" in msg or "Insufficient balance" in msg) and _rotate_key():
-                continue
-            # Z.AI 1113 = account has no balance / resource package: retrying cannot help
-            if "1113" in msg or "Insufficient balance" in msg or "invalid api key" in msg.lower() \
+            # Z.AI 1113 = account has no balance / resource package: retrying cannot help. Match the CODE
+            # ([1113] / 'code': '1113'), not a substring: request ids like 20261130221113d69... contain it.
+            if re.search(r"[\['\"]1113[\]'\"]", msg) or "Insufficient balance" in msg or "invalid api key" in msg.lower() \
                     or getattr(e, "status_code", None) in (401, 403):
                 raise SystemExit(f"FATAL provider error, not retrying: {msg[:200]}\n"
                                  "Fix the account/key, then re-run agents/run_glm_domains.sh <domains> "
@@ -273,19 +336,17 @@ def create_with_retry(client, **kwargs):
             # Z.AI 1308 = plan usage window exhausted ("will reset at YYYY-MM-DD HH:MM:SS", server time
             # UTC+8 by default, GLM_RESET_TZ_OFFSET to override): sleep until the reset, then retry
             m = re.search(r"reset at (\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})", msg)
-            if "1308" in msg and m:
+            if _zai_code(msg, "1308") and m:
                 tz = datetime.timezone(datetime.timedelta(hours=float(os.environ.get("GLM_RESET_TZ_OFFSET", "8"))))
                 reset = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=tz)
                 wait = (reset - datetime.datetime.now(datetime.timezone.utc)).total_seconds() + 120
                 if 0 < wait <= 6 * 3600:
                     print(f"  usage limit (1308); sleeping {int(wait)}s until {reset.isoformat()}", flush=True)
                     time.sleep(wait)
-                    if _KEY["i"]:          # back to the first key once its window has reset
-                        _KEY["i"], _KEY["client"] = 0, llm_client.get_client(0)
                     continue
             # Z.AI 1302 / HTTP 429 = request-rate limit (e.g. two workers in parallel): transient,
             # wait it out instead of burning the attempt budget (and never end the task over it).
-            if "1302" in msg or getattr(e, "status_code", None) == 429 or "rate_limit" in msg.lower():
+            if _zai_code(msg, "1302") or getattr(e, "status_code", None) == 429 or "rate_limit" in msg.lower():
                 print(f"  rate limited (1302/429); waiting {delay}s", flush=True)
                 time.sleep(delay)
                 delay = min(delay * 2, 120)
@@ -330,23 +391,50 @@ def main():
 
     client, model = llm_client.get_client(), llm_client.get_model()
     system = SYSTEM_TEMPLATE.format(domain=args.domain, brief=brief, task=task)
+    ledger = state_dir / "LEDGER.md"
     if args.resume and transcript.exists():
         messages = json.loads(transcript.read_text())
+        if messages and messages[-1]["role"] == "assistant" and any(
+                b.get("type") == "tool_use" for b in messages[-1]["content"] if isinstance(b, dict)):
+            messages.pop()                     # dangling tool call without results (killed mid-turn)
+        anchor = len(messages)                 # fresh window: the ledger carries the history
         note = take_inbox(state_dir)
-        messages.append({"role": "user", "content": "Continue the task from where you left off. "
-                         "Check `git status` and `git log --oneline -5` first."
-                         + ("\n\nMESSAGE FROM THE SUPERVISOR (takes priority over earlier plans):\n" + note if note else "")})
-        log(logf, f"resume ({len(messages)} messages)")
+        intro = ("RESUMING. Your earlier conversation is not shown; your ledger below is your memory of it. "
+                 "Your uncommitted work is in the worktree (see git status/diff). Continue from the ledger's "
+                 "'Current focus' / 'Next steps'.")
+        if note:
+            intro += "\n\nMESSAGE FROM THE SUPERVISOR (takes priority over earlier plans):\n" + note
+        log(logf, f"resume ({len(messages)} messages in transcript, ledger={'yes' if ledger.exists() else 'no'})")
     else:
-        messages = [{"role": "user", "content": "Start the task. Begin by reading the relevant code."}]
+        messages, anchor = [], 0
+        intro = "Start the task. Begin by reading the relevant code, then create your ledger."
         log(logf, f"start domain={args.domain} model={model} provider={llm_client.get_provider()}")
+    header = build_header(worktree, intro)
+    ledger_mtime = ledger.stat().st_mtime if ledger.exists() else 0
+    turns_since_ledger, warned = 0, False
+    mark = 0
 
     gen = llm_client.generation_kwargs(args.max_tokens)
     last_sig, repeats = None, 0
     empty_finals = 0
+    premature = 0
     for turn in range(1, args.max_turns + 1):
-        compact(messages)
-        resp = create_with_retry(client, model=model, system=system, messages=messages, tools=TOOLS, **gen)
+        req = api_messages(messages, anchor, header, mark)
+        if size_of(req) > CONTEXT_BUDGET_CHARS:
+            na = new_anchor(messages, anchor)
+            if na != anchor:
+                anchor, warned, mark = na, False, max(na, len(messages) - 4)
+                header = build_header(worktree, "CONTEXT TRIMMED: older turns were dropped. Your ledger below is "
+                                      "the record of them; the most recent turns follow.")
+                log(logf, f"turn {turn}: window trimmed, anchor={anchor}")
+                req = api_messages(messages, anchor, header, mark)
+        resp = create_with_retry(client, model=model, system=system, messages=req, tools=TOOLS,
+                                 timeout=float(os.environ.get("GLM_REQUEST_TIMEOUT", "1200")), **gen)
+        u = getattr(resp, "usage", None)          # (Ptolemy) measure the real cost and the cache hit rate
+        if u is not None:
+            log(logf, f"turn {turn} usage in={getattr(u, 'input_tokens', None)} "
+                      f"cache_read={getattr(u, 'cache_read_input_tokens', None)} "
+                      f"out={getattr(u, 'output_tokens', None)} req_chars={size_of(req)}")
         content = [block_to_dict(b) for b in resp.content]
         if not content:  # an empty assistant turn would make the next request invalid
             content = [{"type": "text", "text": "(no output)"}]
@@ -363,6 +451,16 @@ def main():
             messages.append({"role": "user", "content": "Your last reply contained no tool call and no report. "
                              "You have not finished: continue the task with your tools (run the gate, edit, commit). "
                              "Only when the task is complete, reply without a tool call with your full final report."})
+            continue
+        if not calls and "FINAL REPORT" not in text[:200].upper() and premature < 5:
+            # (2026-11-30) GLM sometimes narrates its next step and ends the turn without a tool call; that is not
+            # a report. Only a reply that starts with FINAL REPORT ends the task.
+            premature += 1
+            log(logf, f"turn {turn}: no tool call and no FINAL REPORT ({len(text)} chars) - continuing [{premature}/5]")
+            messages.append({"role": "user", "content": "That was not a final report (it does not start with FINAL REPORT). "
+                             "Continue the task now with your tools. Only when everything is done, reply without a tool call "
+                             "starting with the line FINAL REPORT."})
+            transcript.write_text(json.dumps(messages, default=str))
             continue
         if not calls:
             (worktree / "agent_report.md").write_text(text + "\n")
@@ -393,6 +491,20 @@ def main():
         if repeats >= 2:
             results.append({"type": "text", "text": f"WARNING: you have issued the identical tool call {repeats + 1} turns in a row. "
                             "It is not making progress. Do something different (inspect the result, run the test, commit, or report)."})
+        mt = ledger.stat().st_mtime if ledger.exists() else 0
+        if mt != ledger_mtime:
+            ledger_mtime, turns_since_ledger = mt, 0
+        else:
+            turns_since_ledger += 1
+        if turns_since_ledger >= LEDGER_STALE_TURNS and turns_since_ledger % 6 == LEDGER_STALE_TURNS % 6:
+            results.append({"type": "text", "text": f"REMINDER: .agent/LEDGER.md has not been updated for "
+                            f"{turns_since_ledger} turns. Update it now (write_file, whole file)."})
+        if not warned and size_of(api_messages(messages + [{"role": "user", "content": results}], anchor, header, mark)) \
+                > 0.8 * CONTEXT_BUDGET_CHARS:
+            warned = True
+            results.append({"type": "text", "text": "CONTEXT WILL BE TRIMMED SOON: older turns will be dropped. "
+                            "Update .agent/LEDGER.md NOW with everything you need to keep (findings, hypothesis, "
+                            "dead ends, next steps)."})
         note = take_inbox(state_dir)
         if note:
             results.append({"type": "text", "text": "MESSAGE FROM THE SUPERVISOR (takes priority over earlier plans):\n" + note})
