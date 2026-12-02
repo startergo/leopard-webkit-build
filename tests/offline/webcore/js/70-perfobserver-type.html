@@ -1,0 +1,25 @@
+<!doctype html><script src="_check.js"></script>
+<script>
+// PerformanceObserver.observe({type, buffered}) (Performance Timeline L2) — github.com calls this form.
+var T = "70-perfobserver-type", pending = 3;
+function one() { if (--pending === 0) finish(T); }
+setTimeout(function () { if (!window.RESULT) { check("callbacks", "pending " + pending, "0"); finish(T); } }, 6000);
+check("supportedEntryTypes is array", Array.isArray(PerformanceObserver.supportedEntryTypes), "true");
+check("supportedEntryTypes has mark", (PerformanceObserver.supportedEntryTypes || []).indexOf("mark") >= 0, "true");
+performance.mark("early");
+try {
+  new PerformanceObserver(function (list, obs) { check("buffered delivers earlier mark", list.getEntriesByName("early").length >= 1, "true"); obs.disconnect(); one(); })
+    .observe({ type: "mark", buffered: true });
+} catch (e) { check("observe({type,buffered})", String(e), "no throw"); one(); }
+try {
+  new PerformanceObserver(function (list, obs) { check("type:mark sees later mark", list.getEntriesByName("late").length, "1"); obs.disconnect(); one(); })
+    .observe({ type: "mark" });
+} catch (e) { check("observe({type})", String(e), "no throw"); one(); }
+try {
+  new PerformanceObserver(function (list, obs) { check("entryTypes still works", list.getEntriesByName("late").length, "1"); obs.disconnect(); one(); })
+    .observe({ entryTypes: ["mark"] });
+} catch (e) { check("observe({entryTypes})", String(e), "no throw"); one(); }
+try { new PerformanceObserver(function () {}).observe({}); check("observe({}) throws", "no throw", "TypeError"); }
+catch (e) { check("observe({}) throws", e.name, "TypeError"); }
+setTimeout(function () { performance.mark("late"); }, 50);
+</script>

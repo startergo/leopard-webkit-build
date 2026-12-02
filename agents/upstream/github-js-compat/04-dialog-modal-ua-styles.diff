@@ -1,0 +1,191 @@
+diff --git a/Source/WebCore/css/CSSSelector.cpp b/Source/WebCore/css/CSSSelector.cpp
+index 15572f60d6c80..52fc46a43d570 100644
+--- a/Source/WebCore/css/CSSSelector.cpp
++++ b/Source/WebCore/css/CSSSelector.cpp
+@@ -544,6 +544,9 @@ String CSSSelector::selectorText(const String& rightSide) const
+             case CSSSelector::PseudoClassLink:
+                 builder.append(":link");
+                 break;
++            case CSSSelector::PseudoClassModalDialog:
++                builder.append(":-internal-modal-dialog");
++                break;
+             case CSSSelector::PseudoClassNoButton:
+                 builder.append(":no-button");
+                 break;
+diff --git a/Source/WebCore/css/CSSSelector.h b/Source/WebCore/css/CSSSelector.h
+index a9ba755c75345..5b4b9f15f334d 100644
+--- a/Source/WebCore/css/CSSSelector.h
++++ b/Source/WebCore/css/CSSSelector.h
+@@ -174,6 +174,7 @@ namespace WebCore {
+ #if ENABLE(ATTACHMENT_ELEMENT)
+             PseudoClassHasAttachment,
+ #endif
++            PseudoClassModalDialog,
+         };
+ 
+         enum PseudoElementType {
+diff --git a/Source/WebCore/css/SelectorChecker.cpp b/Source/WebCore/css/SelectorChecker.cpp
+index 6c067374b0e73..c11ff13a9145e 100644
+--- a/Source/WebCore/css/SelectorChecker.cpp
++++ b/Source/WebCore/css/SelectorChecker.cpp
+@@ -1081,6 +1081,9 @@ bool SelectorChecker::checkOne(CheckingContext& checkingContext, const LocalCont
+             return hasAttachment(element);
+ #endif
+ 
++        case CSSSelector::PseudoClassModalDialog:
++            return matchesModalDialogPseudoClass(element);
++
+         case CSSSelector::PseudoClassUnknown:
+             ASSERT_NOT_REACHED();
+             break;
+diff --git a/Source/WebCore/css/SelectorCheckerTestFunctions.h b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+index 7dfa13de95309..d445d4b3afcb5 100644
+--- a/Source/WebCore/css/SelectorCheckerTestFunctions.h
++++ b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+@@ -30,6 +30,7 @@
+ #include "Frame.h"
+ #include "FrameSelection.h"
+ #include "FullscreenManager.h"
++#include "HTMLDialogElement.h"
+ #include "HTMLFrameElement.h"
+ #include "HTMLIFrameElement.h"
+ #include "HTMLImageElement.h"
+@@ -488,4 +489,11 @@ ALWAYS_INLINE bool matchesFocusWithinPseudoClass(const Element& element)
+     return element.hasFocusWithin() && isFrameFocused(element);
+ }
+ 
++ALWAYS_INLINE bool matchesModalDialogPseudoClass(const Element& element)
++{
++    if (is<HTMLDialogElement>(element))
++        return downcast<HTMLDialogElement>(element).isModal();
++    return false;
++}
++
+ } // namespace WebCore
+diff --git a/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in b/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
+index bff39c64edb83..6c8344e1bca95 100644
+--- a/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
++++ b/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
+@@ -1,4 +1,5 @@
+ -internal-direct-focus
++-internal-modal-dialog
+ -khtml-drag
+ -webkit-any
+ -webkit-any-link, PseudoClassAnyLinkDeprecated, PseudoElementUnknown
+diff --git a/Source/WebCore/css/dialog.css b/Source/WebCore/css/dialog.css
+index a88b8b82ff548..b61dc9d76f20b 100644
+--- a/Source/WebCore/css/dialog.css
++++ b/Source/WebCore/css/dialog.css
+@@ -15,3 +15,12 @@ dialog {
+ dialog[open] {
+     display: block;
+ }
++
++dialog:-internal-modal-dialog {
++    position: fixed;
++    overflow: auto;
++    inset-block-start: 0;
++    inset-block-end: 0;
++    max-width: calc(100% - 6px - 2em);
++    max-height: calc(100% - 6px - 2em);
++}
+diff --git a/Source/WebCore/css/parser/CSSSelectorParser.cpp b/Source/WebCore/css/parser/CSSSelectorParser.cpp
+index 7774ca77a8c30..aad92cb8c9e1a 100644
+--- a/Source/WebCore/css/parser/CSSSelectorParser.cpp
++++ b/Source/WebCore/css/parser/CSSSelectorParser.cpp
+@@ -583,6 +583,8 @@ std::unique_ptr<CSSParserSelector> CSSSelectorParser::consumePseudo(CSSParserTok
+         if (selector->match() == CSSSelector::PseudoClass) {
+             if (m_context.mode != UASheetMode && selector->pseudoClassType() == CSSSelector::PseudoClassDirectFocus)
+                 return nullptr;
++            if (m_context.mode != UASheetMode && selector->pseudoClassType() == CSSSelector::PseudoClassModalDialog)
++                return nullptr;
+             if (!m_context.focusVisibleEnabled && selector->pseudoClassType() == CSSSelector::PseudoClassFocusVisible)
+                 return nullptr;
+ #if ENABLE(ATTACHMENT_ELEMENT)
+diff --git a/Source/WebCore/cssjit/SelectorCompiler.cpp b/Source/WebCore/cssjit/SelectorCompiler.cpp
+index 26ab6b906d5c1..9e0220524e504 100644
+--- a/Source/WebCore/cssjit/SelectorCompiler.cpp
++++ b/Source/WebCore/cssjit/SelectorCompiler.cpp
+@@ -115,6 +115,7 @@ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesPastCuePse
+ #if ENABLE(ATTACHMENT_ELEMENT)
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationHasAttachment, bool, (const Element&));
+ #endif
++static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesModalDialogPseudoClass, bool, (const Element&));
+ 
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationAttributeValueBeginsWithCaseSensitive, bool, (const Attribute* attribute, AtomStringImpl* expectedString));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationAttributeValueBeginsWithCaseInsensitive, bool, (const Attribute* attribute, AtomStringImpl* expectedString));
+@@ -754,6 +755,11 @@ JSC_DEFINE_JIT_OPERATION(operationMatchesLangPseudoClass, bool, (const Element&
+     return matchesLangPseudoClass(element, argumentList);
+ }
+ 
++JSC_DEFINE_JIT_OPERATION(operationMatchesModalDialogPseudoClass, bool, (const Element& element))
++{
++    return matchesModalDialogPseudoClass(element);
++}
++
+ static inline FunctionType addPseudoClassType(const CSSSelector& selector, SelectorFragment& fragment, SelectorContext selectorContext, FragmentsLevel fragmentLevel, FragmentPositionInRootFragments positionInRootFragments, bool visitedMatchEnabled, VisitedMode& visitedMode, PseudoElementMatchingBehavior pseudoElementMatchingBehavior)
+ {
+     CSSSelector::PseudoClassType type = selector.pseudoClassType();
+@@ -869,6 +875,10 @@ static inline FunctionType addPseudoClassType(const CSSSelector& selector, Selec
+         return FunctionType::SimpleSelectorChecker;
+ #endif
+ 
++    case CSSSelector::PseudoClassModalDialog:
++        fragment.unoptimizedPseudoClasses.append(JSC::FunctionPtr<JSC::OperationPtrTag>(operationMatchesModalDialogPseudoClass));
++        return FunctionType::SimpleSelectorChecker;
++
+     // These pseudo-classes only have meaning with scrollbars.
+     case CSSSelector::PseudoClassHorizontal:
+     case CSSSelector::PseudoClassVertical:
+diff --git a/Source/WebCore/html/HTMLDialogElement.cpp b/Source/WebCore/html/HTMLDialogElement.cpp
+index 27861adbd8435..4472be46d4112 100644
+--- a/Source/WebCore/html/HTMLDialogElement.cpp
++++ b/Source/WebCore/html/HTMLDialogElement.cpp
+@@ -88,6 +88,8 @@ ExceptionOr<void> HTMLDialogElement::showModal()
+         return Exception { InvalidStateError };
+ 
+     setOpen(true);
++    m_isModal = true;
++
+     return { };
+ }
+ 
+@@ -115,6 +117,7 @@ void HTMLDialogElement::parseAttribute(const QualifiedName& name, const AtomStri
+ 
+         // Emit close event
+         if (oldValue != m_isOpen && !m_isOpen) {
++            m_isModal = false;
+             dialogCloseEventSender().cancelEvent(*this);
+             dialogCloseEventSender().dispatchEventSoon(*this);
+         }
+@@ -129,4 +132,9 @@ void HTMLDialogElement::setOpen(bool value)
+     setAttributeWithoutSynchronization(HTMLNames::openAttr, value ? emptyAtom() : nullAtom());
+ }
+ 
++bool HTMLDialogElement::isModal() const
++{
++    return m_isModal;
++}
++
+ }
+diff --git a/Source/WebCore/html/HTMLDialogElement.h b/Source/WebCore/html/HTMLDialogElement.h
+index dd89c2526ad5d..ad3a4d107ea3b 100644
+--- a/Source/WebCore/html/HTMLDialogElement.h
++++ b/Source/WebCore/html/HTMLDialogElement.h
+@@ -49,6 +49,8 @@ class HTMLDialogElement final : public HTMLElement {
+ 
+     void dispatchPendingEvent(DialogEventSender*);
+ 
++    bool isModal() const;
++
+ private:
+     HTMLDialogElement(const QualifiedName&, Document&);
+ 
+@@ -57,6 +59,7 @@ class HTMLDialogElement final : public HTMLElement {
+     void setOpen(bool);
+ 
+     String m_returnValue;
++    bool m_isModal { false };
+     bool m_isOpen { false };
+ };
+ 
