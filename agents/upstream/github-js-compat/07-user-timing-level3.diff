@@ -1,0 +1,1094 @@
+diff --git a/Source/WebCore/CMakeLists.txt b/Source/WebCore/CMakeLists.txt
+index 5079cb19f4460..78caba89f2932 100644
+--- a/Source/WebCore/CMakeLists.txt
++++ b/Source/WebCore/CMakeLists.txt
+@@ -1052,7 +1052,9 @@ set(WebCore_NON_SVG_IDL_FILES
+     page/Performance.idl
+     page/PerformanceEntry.idl
+     page/PerformanceMark.idl
++    page/PerformanceMarkOptions.idl
+     page/PerformanceMeasure.idl
++    page/PerformanceMeasureOptions.idl
+     page/PerformanceObserver.idl
+     page/PerformanceObserverCallback.idl
+     page/PerformanceObserverEntryList.idl
+diff --git a/Source/WebCore/DerivedSources-input.xcfilelist b/Source/WebCore/DerivedSources-input.xcfilelist
+index ed8b670b0fa84..edd586ec8196b 100644
+--- a/Source/WebCore/DerivedSources-input.xcfilelist
++++ b/Source/WebCore/DerivedSources-input.xcfilelist
+@@ -1030,7 +1030,9 @@ $(PROJECT_DIR)/page/NavigatorShare.idl
+ $(PROJECT_DIR)/page/Performance.idl
+ $(PROJECT_DIR)/page/PerformanceEntry.idl
+ $(PROJECT_DIR)/page/PerformanceMark.idl
++$(PROJECT_DIR)/page/PerformanceMarkOptions.idl
+ $(PROJECT_DIR)/page/PerformanceMeasure.idl
++$(PROJECT_DIR)/page/PerformanceMeasureOptions.idl
+ $(PROJECT_DIR)/page/PerformanceNavigation.idl
+ $(PROJECT_DIR)/page/PerformanceObserver.idl
+ $(PROJECT_DIR)/page/PerformanceObserverCallback.idl
+diff --git a/Source/WebCore/DerivedSources-output.xcfilelist b/Source/WebCore/DerivedSources-output.xcfilelist
+index e2144452cc668..1fc7f3ea17579 100644
+--- a/Source/WebCore/DerivedSources-output.xcfilelist
++++ b/Source/WebCore/DerivedSources-output.xcfilelist
+@@ -1390,8 +1390,12 @@ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceEntry.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceEntry.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMark.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMark.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMarkOptions.cpp
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMarkOptions.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMeasure.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMeasure.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMeasureOptions.cpp
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceMeasureOptions.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceNavigation.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceNavigation.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSPerformanceObserver.cpp
+diff --git a/Source/WebCore/DerivedSources.make b/Source/WebCore/DerivedSources.make
+index e0af20f5d8270..8bc482a80b378 100644
+--- a/Source/WebCore/DerivedSources.make
++++ b/Source/WebCore/DerivedSources.make
+@@ -1041,7 +1041,9 @@ JS_BINDING_IDLS = \
+     $(WebCore)/page/Performance.idl \
+     $(WebCore)/page/PerformanceEntry.idl \
+     $(WebCore)/page/PerformanceMark.idl \
++    $(WebCore)/page/PerformanceMarkOptions.idl \
+     $(WebCore)/page/PerformanceMeasure.idl \
++    $(WebCore)/page/PerformanceMeasureOptions.idl \
+     $(WebCore)/page/PerformanceNavigation.idl \
+     $(WebCore)/page/PerformanceObserver.idl \
+     $(WebCore)/page/PerformanceObserverCallback.idl \
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index 727563e5fb77a..b7ad4c1fa96b9 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -1633,6 +1633,8 @@ page/Performance.cpp
+ page/PerformanceEntry.cpp
+ page/PerformanceLogging.cpp
+ page/PerformanceLoggingClient.cpp
++page/PerformanceMark.cpp
++page/PerformanceMeasure.cpp
+ page/PerformanceMonitor.cpp
+ page/PerformanceNavigation.cpp
+ page/PerformanceObserver.cpp
+@@ -3204,7 +3206,9 @@ JSPbkdf2Params.cpp
+ JSPerformance.cpp
+ JSPerformanceEntry.cpp
+ JSPerformanceMark.cpp
++JSPerformanceMarkOptions.cpp
+ JSPerformanceMeasure.cpp
++JSPerformanceMeasureOptions.cpp
+ JSPerformanceNavigation.cpp
+ JSPerformanceObserver.cpp
+ JSPerformanceObserverCallback.cpp
+diff --git a/Source/WebCore/page/Performance.cpp b/Source/WebCore/page/Performance.cpp
+index bd265683310ce..a4b969e0fa3c8 100644
+--- a/Source/WebCore/page/Performance.cpp
++++ b/Source/WebCore/page/Performance.cpp
+@@ -39,6 +39,8 @@
+ #include "EventNames.h"
+ #include "Frame.h"
+ #include "PerformanceEntry.h"
++#include "PerformanceMarkOptions.h"
++#include "PerformanceMeasureOptions.h"
+ #include "PerformanceNavigation.h"
+ #include "PerformanceObserver.h"
+ #include "PerformancePaintTiming.h"
+@@ -296,45 +298,43 @@ void Performance::resourceTimingBufferFullTimerFired()
+     m_waitingForBackupBufferToBeProcessed = false;
+ }
+ 
+-ExceptionOr<void> Performance::mark(const String& markName)
++ExceptionOr<Ref<PerformanceMark>> Performance::mark(JSC::JSGlobalObject& globalObject, const String& markName, Optional<PerformanceMarkOptions>&& markOptions)
+ {
+     if (!m_userTiming)
+-        m_userTiming = makeUnique<UserTiming>(*this);
++        m_userTiming = makeUnique<PerformanceUserTiming>(*this);
+ 
+-    auto result = m_userTiming->mark(markName);
+-    if (result.hasException())
+-        return result.releaseException();
++    auto mark = m_userTiming->mark(globalObject, markName, WTFMove(markOptions));
++    if (mark.hasException())
++        return mark.releaseException();
+ 
+-    queueEntry(result.releaseReturnValue());
+-
+-    return { };
++    queueEntry(mark.returnValue().get());
++    return mark.releaseReturnValue();
+ }
+ 
+ void Performance::clearMarks(const String& markName)
+ {
+     if (!m_userTiming)
+-        m_userTiming = makeUnique<UserTiming>(*this);
++        m_userTiming = makeUnique<PerformanceUserTiming>(*this);
+     m_userTiming->clearMarks(markName);
+ }
+ 
+-ExceptionOr<void> Performance::measure(const String& measureName, const String& startMark, const String& endMark)
++ExceptionOr<Ref<PerformanceMeasure>> Performance::measure(JSC::JSGlobalObject& globalObject, const String& measureName, Optional<StartOrMeasureOptions>&& startOrMeasureOptions, const String& endMark)
+ {
+     if (!m_userTiming)
+-        m_userTiming = makeUnique<UserTiming>(*this);
+-
+-    auto result = m_userTiming->measure(measureName, startMark, endMark);
+-    if (result.hasException())
+-        return result.releaseException();
++        m_userTiming = makeUnique<PerformanceUserTiming>(*this);
+ 
+-    queueEntry(result.releaseReturnValue());
++    auto measure = m_userTiming->measure(globalObject, measureName, WTFMove(startOrMeasureOptions), endMark);
++    if (measure.hasException())
++        return measure.releaseException();
+ 
+-    return { };
++    queueEntry(measure.returnValue().get());
++    return measure.releaseReturnValue();
+ }
+ 
+ void Performance::clearMeasures(const String& measureName)
+ {
+     if (!m_userTiming)
+-        m_userTiming = makeUnique<UserTiming>(*this);
++        m_userTiming = makeUnique<PerformanceUserTiming>(*this);
+     m_userTiming->clearMeasures(measureName);
+ }
+ 
+diff --git a/Source/WebCore/page/Performance.h b/Source/WebCore/page/Performance.h
+index e39b7305cb479..48c127d6ec60f 100644
+--- a/Source/WebCore/page/Performance.h
++++ b/Source/WebCore/page/Performance.h
+@@ -39,11 +39,19 @@
+ #include "GenericTaskQueue.h"
+ #include "ReducedResolutionSeconds.h"
+ #include <wtf/ListHashSet.h>
++#include <wtf/Variant.h>
++
++namespace JSC {
++class JSGlobalObject;
++}
+ 
+ namespace WebCore {
+ 
+ class LoadTiming;
++class PerformanceUserTiming;
+ class PerformanceEntry;
++class PerformanceMark;
++class PerformanceMeasure;
+ class PerformanceNavigation;
+ class PerformanceObserver;
+ class PerformancePaintTiming;
+@@ -51,7 +59,8 @@ class PerformanceTiming;
+ class ResourceResponse;
+ class ResourceTiming;
+ class ScriptExecutionContext;
+-class UserTiming;
++struct PerformanceMarkOptions;
++struct PerformanceMeasureOptions;
+ 
+ class Performance final : public RefCounted<Performance>, public ContextDestructionObserver, public EventTargetWithInlineData {
+     WTF_MAKE_ISO_ALLOCATED(Performance);
+@@ -73,10 +82,11 @@ class Performance final : public RefCounted<Performance>, public ContextDestruct
+     void clearResourceTimings();
+     void setResourceTimingBufferSize(unsigned);
+ 
+-    ExceptionOr<void> mark(const String& markName);
++    ExceptionOr<Ref<PerformanceMark>> mark(JSC::JSGlobalObject&, const String& markName, Optional<PerformanceMarkOptions>&&);
+     void clearMarks(const String& markName);
+ 
+-    ExceptionOr<void> measure(const String& measureName, const String& startMark, const String& endMark);
++    using StartOrMeasureOptions = Variant<String, PerformanceMeasureOptions>;
++    ExceptionOr<Ref<PerformanceMeasure>> measure(JSC::JSGlobalObject&, const String& measureName, Optional<StartOrMeasureOptions>&&, const String& endMark);
+     void clearMeasures(const String& measureName);
+ 
+     void addResourceTiming(ResourceTiming&&);
+@@ -128,7 +138,7 @@ class Performance final : public RefCounted<Performance>, public ContextDestruct
+     MonotonicTime m_timeOrigin;
+ 
+     RefPtr<PerformancePaintTiming> m_firstContentfulPaint;
+-    std::unique_ptr<UserTiming> m_userTiming;
++    std::unique_ptr<PerformanceUserTiming> m_userTiming;
+ 
+     GenericTaskQueue<ScriptExecutionContext> m_performanceTimelineTaskQueue;
+     ListHashSet<RefPtr<PerformanceObserver>> m_observers;
+diff --git a/Source/WebCore/page/Performance.idl b/Source/WebCore/page/Performance.idl
+index cf3f20f7b439a..feed049056f79 100644
+--- a/Source/WebCore/page/Performance.idl
++++ b/Source/WebCore/page/Performance.idl
+@@ -57,11 +57,9 @@ typedef double DOMHighResTimeStamp;
+     attribute EventHandler onresourcetimingbufferfull;
+ 
+     // https://w3c.github.io/user-timing/#extensions-performance-interface
+-    // FIXME: 'mark' should return a PerformanceMark.
+-    [MayThrowException] undefined mark(DOMString markName);
++    [MayThrowException, CallWith=GlobalObject] PerformanceMark mark(DOMString markName, optional PerformanceMarkOptions markOptions);
+     undefined clearMarks(optional DOMString markName);
+-    // FIXME: 'measure' should return a PerformanceMeasure.
+-    [MayThrowException] undefined measure(DOMString measureName, optional DOMString startMark, optional DOMString endMark);
++    [MayThrowException, CallWith=GlobalObject] PerformanceMeasure measure(DOMString measureName, optional (DOMString or PerformanceMeasureOptions) startOrMeasureOptions, optional DOMString endMark);
+     undefined clearMeasures(optional DOMString measureName);
+ };
+ 
+diff --git a/Source/WebCore/page/PerformanceMark.cpp b/Source/WebCore/page/PerformanceMark.cpp
+new file mode 100644
+index 0000000000000..f40d47db1ea32
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMark.cpp
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "PerformanceMark.h"
++
++#include "DOMWindow.h"
++#include "DOMWrapperWorld.h"
++#include "Document.h"
++#include "MessagePort.h"
++#include "Performance.h"
++#include "PerformanceMarkOptions.h"
++#include "PerformanceUserTiming.h"
++#include "SerializedScriptValue.h"
++#include "WorkerGlobalScope.h"
++
++namespace WebCore {
++
++static double performanceNow(ScriptExecutionContext& scriptExecutionContext)
++{
++    // FIXME: We should consider moving the Performance object to be owned by the
++    // the ScriptExecutionContext to avoid this.
++
++    if (is<Document>(scriptExecutionContext)) {
++        if (auto window = downcast<Document>(scriptExecutionContext).domWindow())
++            return window->performance().now();
++        return 0;
++    }
++
++    if (is<WorkerGlobalScope>(scriptExecutionContext))
++        return downcast<WorkerGlobalScope>(scriptExecutionContext).performance().now();
++
++    return 0;
++}
++
++ExceptionOr<Ref<PerformanceMark>> PerformanceMark::create(JSC::JSGlobalObject& globalObject, ScriptExecutionContext& scriptExecutionContext, const String& name, Optional<PerformanceMarkOptions>&& markOptions)
++{
++    if (is<Document>(scriptExecutionContext) && PerformanceUserTiming::isRestrictedMarkName(name))
++        return Exception { SyntaxError };
++
++    double startTime;
++    JSC::JSValue detail;
++    if (markOptions) {
++        if (markOptions->startTime) {
++            if (*markOptions->startTime < 0)
++                return Exception { TypeError };
++            startTime = *markOptions->startTime;
++        } else
++            startTime = performanceNow(scriptExecutionContext);
++        
++        if (markOptions->detail.isUndefined())
++            detail = JSC::jsNull();
++        else
++            detail = markOptions->detail;
++    } else {
++        startTime = performanceNow(scriptExecutionContext);
++        detail = JSC::jsNull();
++    }
++
++    Vector<RefPtr<MessagePort>> ignoredMessagePorts;
++    auto serializedDetail = SerializedScriptValue::create(globalObject, detail, { }, ignoredMessagePorts);
++    if (serializedDetail.hasException())
++        return serializedDetail.releaseException();
++
++    return adoptRef(*new PerformanceMark(name, startTime, serializedDetail.releaseReturnValue()));
++}
++
++PerformanceMark::PerformanceMark(const String& name, double startTime, Ref<SerializedScriptValue>&& serializedDetail)
++    : PerformanceEntry(name, startTime, startTime)
++    , m_serializedDetail(WTFMove(serializedDetail))
++{
++}
++
++PerformanceMark::~PerformanceMark() = default;
++
++JSC::JSValue PerformanceMark::detail(JSC::JSGlobalObject& globalObject)
++{
++    return m_serializedDetail->deserialize(globalObject, &globalObject);
++}
++
++}
+diff --git a/Source/WebCore/page/PerformanceMark.h b/Source/WebCore/page/PerformanceMark.h
+index 93a702d4863b1..c73b2312f32a0 100644
+--- a/Source/WebCore/page/PerformanceMark.h
++++ b/Source/WebCore/page/PerformanceMark.h
+@@ -28,22 +28,30 @@
+ #include "PerformanceEntry.h"
+ #include <wtf/text/WTFString.h>
+ 
++namespace JSC {
++class JSGlobalObject;
++class JSValue;
++}
++
+ namespace WebCore {
+ 
++class SerializedScriptValue;
++class ScriptExecutionContext;
++
+ class PerformanceMark final : public PerformanceEntry {
+ public:
+-    static Ref<PerformanceMark> create(const String& name, double startTime) { return adoptRef(*new PerformanceMark(name, startTime)); }
++    static ExceptionOr<Ref<PerformanceMark>> create(JSC::JSGlobalObject&, ScriptExecutionContext&, const String& name, Optional<PerformanceMarkOptions>&&);
++
++    JSC::JSValue detail(JSC::JSGlobalObject&);
+ 
+ private:
+-    PerformanceMark(const String& name, double startTime)
+-        : PerformanceEntry(name, startTime, startTime)
+-    {
+-    }
++    PerformanceMark(const String& name, double startTime, Ref<SerializedScriptValue>&&);
++    ~PerformanceMark();
+ 
+     Type type() const final { return Type::Mark; }
+     ASCIILiteral entryType() const final { return "mark"_s; }
+ 
+-    ~PerformanceMark() = default;
++    Ref<SerializedScriptValue> m_serializedDetail;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/page/PerformanceMark.idl b/Source/WebCore/page/PerformanceMark.idl
+index 60117d5e9c995..7d0e154001acd 100644
+--- a/Source/WebCore/page/PerformanceMark.idl
++++ b/Source/WebCore/page/PerformanceMark.idl
+@@ -27,8 +27,6 @@
+ [
+     Exposed=(Window,Worker),
+ ] interface PerformanceMark : PerformanceEntry {
+-    // FIXME: Implement constructor.
+-    // constructor(DOMString markName, optional PerformanceMarkOptions markOptions = {});
+-    // FIXME: Implement 'detail'.
+-    // readonly attribute any detail;
++    [CallWith=GlobalObject&ScriptExecutionContext] constructor(DOMString markName, optional PerformanceMarkOptions markOptions);
++    [CallWith=GlobalObject, CachedAttribute] readonly attribute any detail;
+ };
+diff --git a/Source/WebCore/page/PerformanceMarkOptions.h b/Source/WebCore/page/PerformanceMarkOptions.h
+new file mode 100644
+index 0000000000000..dbd185ec2f11f
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMarkOptions.h
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <JavaScriptCore/JSCJSValue.h>
++#include <wtf/Optional.h>
++
++namespace WebCore {
++
++struct PerformanceMarkOptions {
++    JSC::JSValue detail;
++    Optional<double> startTime;
++};
++
++}
+diff --git a/Source/WebCore/page/PerformanceMarkOptions.idl b/Source/WebCore/page/PerformanceMarkOptions.idl
+new file mode 100644
+index 0000000000000..1ff121c765662
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMarkOptions.idl
+@@ -0,0 +1,32 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++typedef double DOMHighResTimeStamp;
++
++// https://w3c.github.io/user-timing/#ref-for-dom-performancemarkoptions-1
++dictionary PerformanceMarkOptions {
++    any detail;
++    DOMHighResTimeStamp startTime;
++};
+diff --git a/Source/WebCore/page/PerformanceMeasure.cpp b/Source/WebCore/page/PerformanceMeasure.cpp
+new file mode 100644
+index 0000000000000..6b5ca85cefe9f
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMeasure.cpp
+@@ -0,0 +1,52 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "PerformanceMeasure.h"
++
++#include "SerializedScriptValue.h"
++
++namespace WebCore {
++
++ExceptionOr<Ref<PerformanceMeasure>> PerformanceMeasure::create(const String& name, double startTime, double endTime, Ref<SerializedScriptValue>&& serializedDetail)
++{
++    return adoptRef(*new PerformanceMeasure(name, startTime, endTime, WTFMove(serializedDetail)));
++}
++
++PerformanceMeasure::PerformanceMeasure(const String& name, double startTime, double endTime, Ref<SerializedScriptValue>&& serializedDetail)
++    : PerformanceEntry(name, startTime, endTime)
++    , m_serializedDetail(WTFMove(serializedDetail))
++{
++}
++
++PerformanceMeasure::~PerformanceMeasure() = default;
++
++JSC::JSValue PerformanceMeasure::detail(JSC::JSGlobalObject& globalObject)
++{
++    return m_serializedDetail->deserialize(globalObject, &globalObject);
++}
++
++}
++
+diff --git a/Source/WebCore/page/PerformanceMeasure.h b/Source/WebCore/page/PerformanceMeasure.h
+index b5fff3cfaf6ef..35db6a166b57e 100644
+--- a/Source/WebCore/page/PerformanceMeasure.h
++++ b/Source/WebCore/page/PerformanceMeasure.h
+@@ -28,22 +28,30 @@
+ #include "PerformanceEntry.h"
+ #include <wtf/text/WTFString.h>
+ 
++namespace JSC {
++class JSGlobalObject;
++class JSValue;
++}
++
+ namespace WebCore {
+ 
++class SerializedScriptValue;
++class ScriptExecutionContext;
++
+ class PerformanceMeasure final : public PerformanceEntry {
+ public:
+-    static Ref<PerformanceMeasure> create(const String& name, double startTime, double duration) { return adoptRef(*new PerformanceMeasure(name, startTime, duration)); }
++    static ExceptionOr<Ref<PerformanceMeasure>> create(const String& name, double startTime, double endTime, Ref<SerializedScriptValue>&& detail);
++
++    JSC::JSValue detail(JSC::JSGlobalObject&);
+ 
+ private:
+-    PerformanceMeasure(const String& name, double startTime, double duration)
+-        : PerformanceEntry(name, startTime, duration)
+-    {
+-    }
++    PerformanceMeasure(const String& name, double startTime, double endTime, Ref<SerializedScriptValue>&& detail);
++    ~PerformanceMeasure();
+ 
+     Type type() const final { return Type::Measure; }
+     ASCIILiteral entryType() const final { return "measure"_s; }
+ 
+-    ~PerformanceMeasure() = default;
++    Ref<SerializedScriptValue> m_serializedDetail;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/page/PerformanceMeasure.idl b/Source/WebCore/page/PerformanceMeasure.idl
+index 1ea57baf7a3d8..d87c70bc997b4 100644
+--- a/Source/WebCore/page/PerformanceMeasure.idl
++++ b/Source/WebCore/page/PerformanceMeasure.idl
+@@ -27,6 +27,5 @@
+ [
+     Exposed=(Window,Worker),
+ ] interface PerformanceMeasure : PerformanceEntry {
+-    // FIXME: Implement 'detail'.
+-    // readonly attribute any detail;
++    [CallWith=GlobalObject, CachedAttribute] readonly attribute any detail;
+ };
+diff --git a/Source/WebCore/page/PerformanceMeasureOptions.h b/Source/WebCore/page/PerformanceMeasureOptions.h
+new file mode 100644
+index 0000000000000..c93473a003f7d
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMeasureOptions.h
+@@ -0,0 +1,42 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <JavaScriptCore/JSCJSValue.h>
++#include <wtf/Optional.h>
++#include <wtf/Variant.h>
++#include <wtf/text/WTFString.h>
++
++namespace WebCore {
++
++struct PerformanceMeasureOptions {
++    JSC::JSValue detail;
++    Optional<Variant<String, double>> start;
++    Optional<double> duration;
++    Optional<Variant<String, double>> end;
++};
++
++}
+diff --git a/Source/WebCore/page/PerformanceMeasureOptions.idl b/Source/WebCore/page/PerformanceMeasureOptions.idl
+new file mode 100644
+index 0000000000000..0fbbd8f8ab601
+--- /dev/null
++++ b/Source/WebCore/page/PerformanceMeasureOptions.idl
+@@ -0,0 +1,34 @@
++/*
++ * Copyright (C) 2020 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++typedef double DOMHighResTimeStamp;
++
++// https://w3c.github.io/user-timing/#ref-for-dom-performancemeasureoptions-1
++dictionary PerformanceMeasureOptions {
++    any detail;
++    (DOMString or DOMHighResTimeStamp) start;
++    DOMHighResTimeStamp duration;
++    (DOMString or DOMHighResTimeStamp) end;
++};
+diff --git a/Source/WebCore/page/PerformanceUserTiming.cpp b/Source/WebCore/page/PerformanceUserTiming.cpp
+index 29d306dbbc011..de35fee6b305c 100644
+--- a/Source/WebCore/page/PerformanceUserTiming.cpp
++++ b/Source/WebCore/page/PerformanceUserTiming.cpp
+@@ -28,51 +28,71 @@
+ #include "PerformanceUserTiming.h"
+ 
+ #include "Document.h"
++#include "MessagePort.h"
++#include "PerformanceMarkOptions.h"
++#include "PerformanceMeasureOptions.h"
+ #include "PerformanceTiming.h"
++#include "SerializedScriptValue.h"
+ #include <wtf/NeverDestroyed.h>
+ 
+ namespace WebCore {
+ 
+ using NavigationTimingFunction = unsigned long long (PerformanceTiming::*)() const;
++static const HashMap<String, NavigationTimingFunction>& restrictedMarkNamesToNavigationTimingFunctionMap()
++{
++    ASSERT(isMainThread());
++
++    static auto map = makeNeverDestroyed<HashMap<String, NavigationTimingFunction>>({
++        { "connectEnd"_s, &PerformanceTiming::connectEnd },
++        { "connectStart"_s, &PerformanceTiming::connectStart },
++        { "domComplete"_s, &PerformanceTiming::domComplete },
++        { "domContentLoadedEventEnd"_s, &PerformanceTiming::domContentLoadedEventEnd },
++        { "domContentLoadedEventStart"_s, &PerformanceTiming::domContentLoadedEventStart },
++        { "domInteractive"_s, &PerformanceTiming::domInteractive },
++        { "domLoading"_s, &PerformanceTiming::domLoading },
++        { "domainLookupEnd"_s, &PerformanceTiming::domainLookupEnd },
++        { "domainLookupStart"_s, &PerformanceTiming::domainLookupStart },
++        { "fetchStart"_s, &PerformanceTiming::fetchStart },
++        { "loadEventEnd"_s, &PerformanceTiming::loadEventEnd },
++        { "loadEventStart"_s, &PerformanceTiming::loadEventStart },
++        { "navigationStart"_s, &PerformanceTiming::navigationStart },
++        { "redirectEnd"_s, &PerformanceTiming::redirectEnd },
++        { "redirectStart"_s, &PerformanceTiming::redirectStart },
++        { "requestStart"_s, &PerformanceTiming::requestStart },
++        { "responseEnd"_s, &PerformanceTiming::responseEnd },
++        { "responseStart"_s, &PerformanceTiming::responseStart },
++        { "secureConnectionStart"_s, &PerformanceTiming::secureConnectionStart },
++        { "unloadEventEnd"_s, &PerformanceTiming::unloadEventEnd },
++        { "unloadEventStart"_s, &PerformanceTiming::unloadEventStart },
++    });
++    
++    return map;
++}
+ 
+ static NavigationTimingFunction restrictedMarkFunction(const String& markName)
+ {
+     ASSERT(isMainThread());
++    return restrictedMarkNamesToNavigationTimingFunctionMap().get(markName);
++}
++
++static bool isRestrictedMarkNameNonMainThread(const String& markName)
++{
++    ASSERT(!isMainThread());
++
++    bool isRestricted;
++    callOnMainThreadAndWait([&isRestricted, markName = markName.isolatedCopy()] {
++        isRestricted = restrictedMarkNamesToNavigationTimingFunctionMap().contains(markName);
++    });
++    return isRestricted;
++}
+ 
+-    static const auto map = makeNeverDestroyed([] {
+-        static const std::pair<ASCIILiteral, NavigationTimingFunction> pairs[] = {
+-            { "connectEnd"_s, &PerformanceTiming::connectEnd },
+-            { "connectStart"_s, &PerformanceTiming::connectStart },
+-            { "domComplete"_s, &PerformanceTiming::domComplete },
+-            { "domContentLoadedEventEnd"_s, &PerformanceTiming::domContentLoadedEventEnd },
+-            { "domContentLoadedEventStart"_s, &PerformanceTiming::domContentLoadedEventStart },
+-            { "domInteractive"_s, &PerformanceTiming::domInteractive },
+-            { "domLoading"_s, &PerformanceTiming::domLoading },
+-            { "domainLookupEnd"_s, &PerformanceTiming::domainLookupEnd },
+-            { "domainLookupStart"_s, &PerformanceTiming::domainLookupStart },
+-            { "fetchStart"_s, &PerformanceTiming::fetchStart },
+-            { "loadEventEnd"_s, &PerformanceTiming::loadEventEnd },
+-            { "loadEventStart"_s, &PerformanceTiming::loadEventStart },
+-            { "navigationStart"_s, &PerformanceTiming::navigationStart },
+-            { "redirectEnd"_s, &PerformanceTiming::redirectEnd },
+-            { "redirectStart"_s, &PerformanceTiming::redirectStart },
+-            { "requestStart"_s, &PerformanceTiming::requestStart },
+-            { "responseEnd"_s, &PerformanceTiming::responseEnd },
+-            { "responseStart"_s, &PerformanceTiming::responseStart },
+-            { "secureConnectionStart"_s, &PerformanceTiming::secureConnectionStart },
+-            { "unloadEventEnd"_s, &PerformanceTiming::unloadEventEnd },
+-            { "unloadEventStart"_s, &PerformanceTiming::unloadEventStart },
+-        };
+-        HashMap<String, NavigationTimingFunction> map;
+-        for (auto& pair : pairs)
+-            map.add(pair.first, pair.second);
+-        return map;
+-    }());
+-
+-    return map.get().get(markName);
+-}
+-
+-UserTiming::UserTiming(Performance& performance)
++bool PerformanceUserTiming::isRestrictedMarkName(const String& markName)
++{
++    ASSERT(isMainThread());
++    return restrictedMarkNamesToNavigationTimingFunctionMap().contains(markName);
++}
++
++PerformanceUserTiming::PerformanceUserTiming(Performance& performance)
+     : m_performance(performance)
+ {
+ }
+@@ -85,73 +105,182 @@ static void clearPerformanceEntries(PerformanceEntryMap& map, const String& name
+         map.remove(name);
+ }
+ 
+-ExceptionOr<Ref<PerformanceMark>> UserTiming::mark(const String& markName)
++static void addPerformanceEntry(PerformanceEntryMap& map, const String& name, PerformanceEntry& entry)
++{
++    auto& performanceEntryList = map.ensure(name, [] { return Vector<RefPtr<PerformanceEntry>>(); }).iterator->value;
++    performanceEntryList.append(&entry);
++}
++
++ExceptionOr<Ref<PerformanceMark>> PerformanceUserTiming::mark(JSC::JSGlobalObject& globalObject, const String& markName, Optional<PerformanceMarkOptions>&& markOptions)
+ {
+-    if (is<Document>(m_performance.scriptExecutionContext()) && restrictedMarkFunction(markName))
+-        return Exception { SyntaxError };
++    auto mark = PerformanceMark::create(globalObject, *m_performance.scriptExecutionContext(), markName, WTFMove(markOptions));
++    if (mark.hasException())
++        return mark.releaseException();
+ 
+-    auto& performanceEntryList = m_marksMap.ensure(markName, [] { return Vector<RefPtr<PerformanceEntry>>(); }).iterator->value;
+-    auto entry = PerformanceMark::create(markName, m_performance.now());
+-    performanceEntryList.append(entry.copyRef());
+-    return entry;
++    addPerformanceEntry(m_marksMap, markName, mark.returnValue().get());
++    return mark.releaseReturnValue();
+ }
+ 
+-void UserTiming::clearMarks(const String& markName)
++void PerformanceUserTiming::clearMarks(const String& markName)
+ {
+     clearPerformanceEntries(m_marksMap, markName);
+ }
+ 
+-ExceptionOr<double> UserTiming::findExistingMarkStartTime(const String& markName)
++ExceptionOr<double> PerformanceUserTiming::convertMarkToTimestamp(const Variant<String, double>& mark) const
+ {
+-    auto iterator = m_marksMap.find(markName);
+-    if (iterator != m_marksMap.end())
+-        return iterator->value.last()->startTime();
++    return WTF::switchOn(mark, [&](auto& value) {
++        return convertMarkToTimestamp(value);
++    });
++}
+ 
+-    auto* timing = m_performance.timing();
+-    if (!timing)
+-        return Exception { SyntaxError, makeString("No mark named '", markName, "' exists") };
++ExceptionOr<double> PerformanceUserTiming::convertMarkToTimestamp(const String& mark) const
++{
++    if (!is<Document>(m_performance.scriptExecutionContext())) {
++        if (isRestrictedMarkNameNonMainThread(mark))
++            return Exception { TypeError };
++    } else {
++        if (auto function = restrictedMarkFunction(mark)) {
++            if (function == &PerformanceTiming::navigationStart)
++                return 0.0;
+ 
+-    if (auto function = restrictedMarkFunction(markName)) {
+-        double value = ((*timing).*(function))();
+-        if (!value)
+-            return Exception { InvalidAccessError };
+-        return value - timing->navigationStart();
++            // PerformanceTiming should always be non-null for the Document ScriptExecutionContext.
++            ASSERT(m_performance.timing());
++            auto timing = m_performance.timing();
++            auto startTime = timing->navigationStart();
++            auto endTime = ((*timing).*(function))();
++            if (!endTime)
++                return Exception { InvalidAccessError };
++            return endTime - startTime;
++        }
+     }
+ 
+-    return Exception { SyntaxError };
++    auto iterator = m_marksMap.find(mark);
++    if (iterator != m_marksMap.end())
++        return iterator->value.last()->startTime();
++
++    return Exception { SyntaxError, makeString("No mark named '", mark, "' exists") };
+ }
+ 
+-ExceptionOr<Ref<PerformanceMeasure>> UserTiming::measure(const String& measureName, const String& startMark, const String& endMark)
++ExceptionOr<double> PerformanceUserTiming::convertMarkToTimestamp(double mark) const
+ {
+-    double startTime = 0.0;
+-    double endTime = 0.0;
++    if (mark < 0)
++        return Exception { TypeError };
++    return mark;
++}
+ 
+-    if (startMark.isNull())
++ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(const String& measureName, const String& startMark, const String& endMark)
++{
++    double endTime;
++    if (!endMark.isNull()) {
++        auto end = convertMarkToTimestamp(endMark);
++        if (end.hasException())
++            return end.releaseException();
++        endTime = end.returnValue();
++    } else
+         endTime = m_performance.now();
+-    else if (endMark.isNull()) {
++
++    double startTime;
++    if (!startMark.isNull()) {
++        auto start = convertMarkToTimestamp(startMark);
++        if (start.hasException())
++            return start.releaseException();
++        startTime = start.returnValue();
++    } else
++        startTime = 0.0;
++        
++    auto measure = PerformanceMeasure::create(measureName, startTime, endTime, SerializedScriptValue::nullValue());
++    if (measure.hasException())
++        return measure.releaseException();
++
++    addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get());
++    return measure.releaseReturnValue();
++}
++
++ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGlobalObject& globalObject, const String& measureName, const PerformanceMeasureOptions& measureOptions)
++{
++    double endTime;
++    if (measureOptions.end) {
++        auto end = convertMarkToTimestamp(*measureOptions.end);
++        if (end.hasException())
++            return end.releaseException();
++        endTime = end.returnValue();
++    } else if (measureOptions.start && measureOptions.duration) {
++        auto start = convertMarkToTimestamp(*measureOptions.start);
++        if (start.hasException())
++            return start.releaseException();
++        auto duration = convertMarkToTimestamp(*measureOptions.duration);
++        if (duration.hasException())
++            return start.releaseException();
++        endTime = start.returnValue() + duration.returnValue();
++    } else
+         endTime = m_performance.now();
+-        auto startMarkResult = findExistingMarkStartTime(startMark);
+-        if (startMarkResult.hasException())
+-            return startMarkResult.releaseException();
+-        startTime = startMarkResult.releaseReturnValue();
+-    } else {
+-        auto endMarkResult = findExistingMarkStartTime(endMark);
+-        if (endMarkResult.hasException())
+-            return endMarkResult.releaseException();
+-        auto startMarkResult = findExistingMarkStartTime(startMark);
+-        if (startMarkResult.hasException())
+-            return startMarkResult.releaseException();
+-        startTime = startMarkResult.releaseReturnValue();
+-        endTime = endMarkResult.releaseReturnValue();
++
++    double startTime;
++    if (measureOptions.start) {
++        auto start = convertMarkToTimestamp(*measureOptions.start);
++        if (start.hasException())
++            return start.releaseException();
++        startTime = start.returnValue();
++    } else if (measureOptions.duration && measureOptions.end) {
++        auto duration = convertMarkToTimestamp(*measureOptions.duration);
++        if (duration.hasException())
++            return duration.releaseException();
++        auto end = convertMarkToTimestamp(*measureOptions.end);
++        if (end.hasException())
++            return end.releaseException();
++        startTime = end.returnValue() - duration.returnValue();
++    } else
++        startTime = 0;
++
++
++    JSC::JSValue detail = measureOptions.detail;
++    if (detail.isUndefined())
++        detail = JSC::jsNull();
++
++    Vector<RefPtr<MessagePort>> ignoredMessagePorts;
++    auto serializedDetail = SerializedScriptValue::create(globalObject, detail, { }, ignoredMessagePorts);
++    if (serializedDetail.hasException())
++        return serializedDetail.releaseException();
++
++    auto measure = PerformanceMeasure::create(measureName, startTime, endTime, serializedDetail.releaseReturnValue());
++    if (measure.hasException())
++        return measure.releaseException();
++
++    addPerformanceEntry(m_measuresMap, measureName, measure.returnValue().get());
++    return measure.releaseReturnValue();
++}
++
++static bool isNonEmptyDictionary(const PerformanceMeasureOptions& measureOptions)
++{
++    return !measureOptions.detail.isUndefined() || measureOptions.start || measureOptions.duration || measureOptions.end;
++}
++
++ExceptionOr<Ref<PerformanceMeasure>> PerformanceUserTiming::measure(JSC::JSGlobalObject& globalObject, const String& measureName, Optional<StartOrMeasureOptions>&& startOrMeasureOptions, const String& endMark)
++{
++    if (startOrMeasureOptions) {
++        return WTF::switchOn(*startOrMeasureOptions,
++            [&] (const PerformanceMeasureOptions& measureOptions) -> ExceptionOr<Ref<PerformanceMeasure>> {
++                if (isNonEmptyDictionary(measureOptions)) {
++                    if (!endMark.isNull())
++                        return Exception { TypeError };
++                    if (!measureOptions.start && !measureOptions.end)
++                        return Exception { TypeError };
++                    if (measureOptions.start && measureOptions.duration && measureOptions.end)
++                        return Exception { TypeError };
++                }
++
++                return measure(globalObject, measureName, measureOptions);
++            },
++            [&] (const String& startMark) {
++                return measure(measureName, startMark, endMark);
++            }
++        );
+     }
+ 
+-    auto& performanceEntryList = m_measuresMap.ensure(measureName, [] { return Vector<RefPtr<PerformanceEntry>>(); }).iterator->value;
+-    auto entry = PerformanceMeasure::create(measureName, startTime, endTime);
+-    performanceEntryList.append(entry.copyRef());
+-    return entry;
++    return measure(measureName, { }, endMark);
+ }
+ 
+-void UserTiming::clearMeasures(const String& measureName)
++void PerformanceUserTiming::clearMeasures(const String& measureName)
+ {
+     clearPerformanceEntries(m_measuresMap, measureName);
+ }
+@@ -164,22 +293,22 @@ static Vector<RefPtr<PerformanceEntry>> convertToEntrySequence(const Performance
+     return entries;
+ }
+ 
+-Vector<RefPtr<PerformanceEntry>> UserTiming::getMarks() const
++Vector<RefPtr<PerformanceEntry>> PerformanceUserTiming::getMarks() const
+ {
+     return convertToEntrySequence(m_marksMap);
+ }
+ 
+-Vector<RefPtr<PerformanceEntry>> UserTiming::getMarks(const String& name) const
++Vector<RefPtr<PerformanceEntry>> PerformanceUserTiming::getMarks(const String& name) const
+ {
+     return m_marksMap.get(name);
+ }
+ 
+-Vector<RefPtr<PerformanceEntry>> UserTiming::getMeasures() const
++Vector<RefPtr<PerformanceEntry>> PerformanceUserTiming::getMeasures() const
+ {
+     return convertToEntrySequence(m_measuresMap);
+ }
+ 
+-Vector<RefPtr<PerformanceEntry>> UserTiming::getMeasures(const String& name) const
++Vector<RefPtr<PerformanceEntry>> PerformanceUserTiming::getMeasures(const String& name) const
+ {
+     return m_measuresMap.get(name);
+ }
+diff --git a/Source/WebCore/page/PerformanceUserTiming.h b/Source/WebCore/page/PerformanceUserTiming.h
+index f7fcd221429b8..cd802877660b0 100644
+--- a/Source/WebCore/page/PerformanceUserTiming.h
++++ b/Source/WebCore/page/PerformanceUserTiming.h
+@@ -31,21 +31,26 @@
+ #include <wtf/HashMap.h>
+ #include <wtf/text/StringHash.h>
+ 
++namespace JSC {
++class JSGlobalObject;
++}
++
+ namespace WebCore {
+ 
+ class Performance;
+ 
+ using PerformanceEntryMap = HashMap<String, Vector<RefPtr<PerformanceEntry>>>;
+ 
+-class UserTiming {
++class PerformanceUserTiming {
+     WTF_MAKE_FAST_ALLOCATED;
+ public:
+-    explicit UserTiming(Performance&);
++    explicit PerformanceUserTiming(Performance&);
+ 
+-    ExceptionOr<Ref<PerformanceMark>> mark(const String& markName);
++    ExceptionOr<Ref<PerformanceMark>> mark(JSC::JSGlobalObject&, const String& markName, Optional<PerformanceMarkOptions>&&);
+     void clearMarks(const String& markName);
+ 
+-    ExceptionOr<Ref<PerformanceMeasure>> measure(const String& measureName, const String& startMark, const String& endMark);
++    using StartOrMeasureOptions = Variant<String, PerformanceMeasureOptions>;
++    ExceptionOr<Ref<PerformanceMeasure>> measure(JSC::JSGlobalObject&, const String& measureName, Optional<StartOrMeasureOptions>&&, const String& endMark);
+     void clearMeasures(const String& measureName);
+ 
+     Vector<RefPtr<PerformanceEntry>> getMarks() const;
+@@ -54,8 +59,15 @@ class UserTiming {
+     Vector<RefPtr<PerformanceEntry>> getMarks(const String& name) const;
+     Vector<RefPtr<PerformanceEntry>> getMeasures(const String& name) const;
+ 
++    static bool isRestrictedMarkName(const String& markName);
++
+ private:
+-    ExceptionOr<double> findExistingMarkStartTime(const String& markName);
++    ExceptionOr<double> convertMarkToTimestamp(const Variant<String, double>&) const;
++    ExceptionOr<double> convertMarkToTimestamp(const String& markName) const;
++    ExceptionOr<double> convertMarkToTimestamp(double) const;
++
++    ExceptionOr<Ref<PerformanceMeasure>> measure(const String& measureName, const String& startMark, const String& endMark);
++    ExceptionOr<Ref<PerformanceMeasure>> measure(JSC::JSGlobalObject&, const String& measureName, const PerformanceMeasureOptions&);
+ 
+     Performance& m_performance;
+     PerformanceEntryMap m_marksMap;
