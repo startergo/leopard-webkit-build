@@ -42,4 +42,20 @@ for fw in ("WebCore", "JavaScriptCore", "WTF", "PAL"):
             if len(cands) == 1:
                 open(p, "w").write('#include "%s"\n' % cands[0])
                 fixed += 1
-print("fix-forwarding-copies: %d full copies -> redirects, %d redirects refreshed" % (fixed, touched))
+# Make ninja itself produce redirects: rewrite the CMake "copy <src> <ForwardingHeaders/...h>" custom commands in
+# build.ninja into a one-line `#include "<src>"` writer, so a changed source header can never come back as a full copy.
+import re
+ninja = os.path.join(build, "build.ninja")
+rewritten = 0
+if os.path.isfile(ninja):
+    text = open(ninja).read()
+    helper = os.path.join(os.path.dirname(os.path.abspath(__file__)), "write-redirect.sh")
+    pat = re.compile(r'^(  COMMAND = )(?:cd \S+ && \S*cmake -E copy|printf \'#include "%s"\\n\') (\S+\.h) (?:> )?(\S+/DerivedSources/ForwardingHeaders/\S+\.h)$', re.M)
+    def sub(m):
+        global rewritten
+        rewritten += 1
+        return '%s/bin/sh %s %s %s' % (m.group(1), helper, m.group(2), m.group(3))
+    new_text = pat.sub(sub, text)
+    if rewritten:
+        open(ninja, "w").write(new_text)
+print("fix-forwarding-copies: %d full copies -> redirects, %d redirects refreshed, %d ninja copy rules -> redirect writers" % (fixed, touched, rewritten))
