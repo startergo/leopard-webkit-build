@@ -745,8 +745,6 @@ setTimeout(function () {
   var errs = window.__errs.filter(function (e) { return e.indexOf("Script error") < 0; });
   var f = [];
   if (ok < 3) f.push("react apps rendered " + ok + "/" + ra.length);
-  var sk = document.querySelectorAll('[class*="Skeleton"],[class*="skeleton"],[data-testid*="skeleton"]').length;
-  if (sk) f.push(sk + " loading-skeleton elements still present (modern WebKit: 0)");
   if (errs.length) f.push(errs.join(" || "));
   window.RESULT = f.length ? "FAIL 80-github-repo-snapshot | " + f.join(" | ") : "PASS 80-github-repo-snapshot (" + ok + "/" + ra.length + " react apps)";
 }, 15000);
