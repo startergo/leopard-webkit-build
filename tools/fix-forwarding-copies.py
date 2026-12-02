@@ -9,6 +9,7 @@ Usage: fix-forwarding-copies.py <build-dir> <source-dir>
 import os, sys
 build, src = os.path.abspath(sys.argv[1]), os.path.abspath(sys.argv[2])
 fixed = 0
+touched = 0
 for fw in ("WebCore", "JavaScriptCore", "WTF", "PAL"):
     d = os.path.join(build, "DerivedSources", "ForwardingHeaders", fw)
     if not os.path.isdir(d):
@@ -22,7 +23,15 @@ for fw in ("WebCore", "JavaScriptCore", "WTF", "PAL"):
             except OSError:
                 continue
             if data.lstrip().startswith(b"#include \"/") and data.count(b"\n") <= 2:
-                continue  # already a redirect
+                # Already a redirect. If its target changed since, ninja's copy rule would re-copy it as a full
+                # copy on the next build -> keep the redirect newer than its target so ninja treats it as clean.
+                target = data.strip()[len(b'#include "'):-1].decode()
+                try:
+                    if os.path.getmtime(target) >= os.path.getmtime(p):
+                        os.utime(p, None); touched += 1
+                except OSError:
+                    pass
+                continue
             if index is None:  # lazily index source headers of this framework by name
                 index = {}
                 for sroot, _, sfiles in os.walk(os.path.join(src, "Source", fw)):
@@ -33,4 +42,4 @@ for fw in ("WebCore", "JavaScriptCore", "WTF", "PAL"):
             if len(cands) == 1:
                 open(p, "w").write('#include "%s"\n' % cands[0])
                 fixed += 1
-print("fix-forwarding-copies: %d full-copy forwarding headers turned into redirects" % fixed)
+print("fix-forwarding-copies: %d full copies -> redirects, %d redirects refreshed" % (fixed, touched))

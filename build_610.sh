@@ -1178,6 +1178,9 @@ phase6_build() {
     # any full-content copy whose source also exists in DerivedSources/WebCore/
     # to a 1-line redirect. Then both include spellings resolve to the same
     # physical file and #pragma once dedupes correctly.
+    # Keep forwarding-header redirects from being re-copied as full copies (redefinition errors) when a merge
+    # changed the headers they point to.
+    python3 "$PROJECT_ROOT/tools/fix-forwarding-copies.py" "$BUILD_DIR" "$SOURCE_DIR" | while read -r l; do info "  $l"; done
     set +e
     ninja -j"$JOBS" JavaScriptCore WebCore 2>&1 | tee "$BUILD_LOG"
     local RC=${PIPESTATUS[0]}
