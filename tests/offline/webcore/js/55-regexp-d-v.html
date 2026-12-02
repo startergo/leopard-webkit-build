@@ -1,0 +1,14 @@
+<!doctype html><script src="_check.js"></script>
+<script>
+// RegExp /d (match indices) and /v (set notation) in the browser JSC.
+var T = "55-regexp-d-v";
+function t(name, f, expected) { try { check(name, f(), expected); } catch (e) { check(name, e.name + ": " + e.message, expected); } }
+t("/d indices", function () { return JSON.stringify(/b(c)/d.exec("abc").indices); }, "[[1,3],[2,3]]");
+t("/d named group indices", function () { return /(?<a>b)/d.exec("ab").indices.groups.a[0]; }, "1");
+t("hasIndices flag", function () { return /x/d.hasIndices + "," + /x/d.flags; }, "true,d");
+t("/v difference", function () { return new RegExp("[\\p{L}--[a-z]]", "v").test("A") + "," + new RegExp("[\\p{L}--[a-z]]", "v").test("a"); }, "true,false");
+t("/v intersection", function () { return new RegExp("[\\p{ASCII}&&\\p{L}]", "v").test("z") + "," + new RegExp("[\\p{ASCII}&&\\p{L}]", "v").test("1"); }, "true,false");
+t("/v \\q{} string", function () { return new RegExp("^[\\q{abc|d}]$", "v").test("abc"); }, "true");
+t("unicodeSets flag", function () { return new RegExp("x", "v").unicodeSets; }, "true");
+finish(T);
+</script>
