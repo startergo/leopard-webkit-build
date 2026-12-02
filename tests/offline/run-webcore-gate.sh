@@ -38,6 +38,10 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $RE
 rsync -a --delete "$FW/" "$HOST:$RFW/" && rsync -a "$HERE/webcore/css/" "$HOST:$REMOTE/css/" && rsync -a "$HERE/webcore/github/" "$HOST:$REMOTE/github/" \
   && rsync -a --delete "$HERE/webcore/js/" "$HOST:$REMOTE/js/" \
   && rsync -a "$HERE/webcore/webprobe" "$HOST:$REMOTE/webprobe" || { echo "deploy failed"; exit 2; }
+# Only one gate may run pages on the test machine at a time (shared HTTP port, CPU-sensitive timeouts).
+for i in $(seq 1 120); do ssh -o BatchMode=yes "$HOST" "mkdir $REMOTE/.run.lock 2>/dev/null && echo $$ > $REMOTE/.run.lock/pid" && break
+  [ $i = 1 ] && echo "=== waiting for another gate to finish on $HOST (max 20 min, then the lock is treated as stale)"; sleep 10; done
+trap 'ssh -o BatchMode=yes "$HOST" "rm -rf $REMOTE/.run.lock" >/dev/null 2>&1; [ -n "${LOCK:-}" ] && rm -rf "$LOCK"' EXIT
 RUN="cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 60; exec @ARGV' ./webprobe"
 fails=0; ran=0
 if [ "$SUITE" = js ] || [ "$SUITE" = all ]; then
