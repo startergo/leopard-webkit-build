@@ -1,0 +1,1849 @@
+diff --git a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+index 6ca49bd75e5d4..ec6f78c03ad1b 100644
+--- a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
++++ b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+@@ -87,6 +87,19 @@ BlankAnchorTargetImpliesNoOpenerEnabled:
+     WebCore:
+       default: true
+ 
++# We have to resolve the privacy issue in https://github.com/whatwg/html/issues/5803 before we can enable this.
++BroadcastChannelEnabled:
++  type: bool
++  humanReadableName: "BroadcastChannel API"
++  humanReadableDescription: "BroadcastChannel API"
++  defaultValue:
++    WebKitLegacy:
++      default: false
++    WebKit:
++      default: false
++    WebCore:
++      default: false
++
+ CFNetworkNetworkLoaderEnabled:
+   type: bool
+   humanReadableName: "Experimental network loader"
+diff --git a/Source/WebCore/CMakeLists.txt b/Source/WebCore/CMakeLists.txt
+index e81ecbb91171f..60e6f258c373e 100644
+--- a/Source/WebCore/CMakeLists.txt
++++ b/Source/WebCore/CMakeLists.txt
+@@ -792,6 +792,7 @@ set(WebCore_NON_SVG_IDL_FILES
+     dom/Attr.idl
+     dom/BeforeLoadEvent.idl
+     dom/BeforeUnloadEvent.idl
++    dom/BroadcastChannel.idl
+     dom/CDATASection.idl
+     dom/CharacterData.idl
+     dom/ChildNode.idl
+diff --git a/Source/WebCore/DerivedSources-input.xcfilelist b/Source/WebCore/DerivedSources-input.xcfilelist
+index b57b886cd3b47..5dc7084fc2dbe 100644
+--- a/Source/WebCore/DerivedSources-input.xcfilelist
++++ b/Source/WebCore/DerivedSources-input.xcfilelist
+@@ -808,6 +808,7 @@ $(PROJECT_DIR)/dom/AnimationEvent.idl
+ $(PROJECT_DIR)/dom/Attr.idl
+ $(PROJECT_DIR)/dom/BeforeLoadEvent.idl
+ $(PROJECT_DIR)/dom/BeforeUnloadEvent.idl
++$(PROJECT_DIR)/dom/BroadcastChannel.idl
+ $(PROJECT_DIR)/dom/CDATASection.idl
+ $(PROJECT_DIR)/dom/CharacterData.idl
+ $(PROJECT_DIR)/dom/ChildNode.idl
+diff --git a/Source/WebCore/DerivedSources-output.xcfilelist b/Source/WebCore/DerivedSources-output.xcfilelist
+index f150e3b2776c2..edb4a61f384e4 100644
+--- a/Source/WebCore/DerivedSources-output.xcfilelist
++++ b/Source/WebCore/DerivedSources-output.xcfilelist
+@@ -286,6 +286,8 @@ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBlobEvent.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBlobEvent.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBlobPropertyBag.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBlobPropertyBag.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBroadcastChannel.cpp
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSBroadcastChannel.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSByteLengthQueuingStrategy.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSByteLengthQueuingStrategy.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebCore/JSCDATASection.cpp
+diff --git a/Source/WebCore/DerivedSources.make b/Source/WebCore/DerivedSources.make
+index 6c1bb60d7681b..e63a1b3e11025 100644
+--- a/Source/WebCore/DerivedSources.make
++++ b/Source/WebCore/DerivedSources.make
+@@ -673,6 +673,7 @@ JS_BINDING_IDLS := \
+     $(WebCore)/dom/Attr.idl \
+     $(WebCore)/dom/BeforeLoadEvent.idl \
+     $(WebCore)/dom/BeforeUnloadEvent.idl \
++    $(WebCore)/dom/BroadcastChannel.idl \
+     $(WebCore)/dom/CDATASection.idl \
+     $(WebCore)/dom/CharacterData.idl \
+     $(WebCore)/dom/ChildNode.idl \
+diff --git a/Source/WebCore/Headers.cmake b/Source/WebCore/Headers.cmake
+index 1e7a7b2bcbfa6..3b1bb550f5681 100644
+--- a/Source/WebCore/Headers.cmake
++++ b/Source/WebCore/Headers.cmake
+@@ -415,6 +415,9 @@ set(WebCore_PRIVATE_FRAMEWORK_HEADERS
+     dom/AddEventListenerOptions.h
+     dom/Attr.h
+     dom/Attribute.h
++    dom/BroadcastChannel.h
++    dom/BroadcastChannelIdentifier.h
++    dom/BroadcastChannelRegistry.h
+     dom/BoundaryPoint.h
+     dom/CDATASection.h
+     dom/CallbackResult.h
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index 3cbfa5ab5a4bf..9934edf80362a 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -887,6 +887,7 @@ dom/BeforeLoadEvent.cpp
+ dom/BeforeTextInsertedEvent.cpp
+ dom/BeforeUnloadEvent.cpp
+ dom/BoundaryPoint.cpp
++dom/BroadcastChannel.cpp
+ dom/CDATASection.cpp
+ dom/CharacterData.cpp
+ dom/ChildListMutationScope.cpp
+@@ -2853,6 +2854,7 @@ JSBlob.cpp
+ JSBlobCallback.cpp
+ JSBlobEvent.cpp
+ JSBlobPropertyBag.cpp
++JSBroadcastChannel.cpp
+ JSByteLengthQueuingStrategy.cpp
+ JSCDATASection.cpp
+ JSCSSAnimation.cpp
+diff --git a/Source/WebCore/WebCore.xcodeproj/project.pbxproj b/Source/WebCore/WebCore.xcodeproj/project.pbxproj
+index 4a1d78654768b..e2b29fdd54651 100644
+--- a/Source/WebCore/WebCore.xcodeproj/project.pbxproj
++++ b/Source/WebCore/WebCore.xcodeproj/project.pbxproj
+@@ -1296,6 +1296,7 @@
+ 		467302021C4EFE7800BCB357 /* IgnoreOpensDuringUnloadCountIncrementer.h in Headers */ = {isa = PBXBuildFile; fileRef = 467302011C4EFE6600BCB357 /* IgnoreOpensDuringUnloadCountIncrementer.h */; };
+ 		4682D2001F79783000C863DB /* StoredCredentialsPolicy.h in Headers */ = {isa = PBXBuildFile; fileRef = 4682D1FF1F79782300C863DB /* StoredCredentialsPolicy.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		468344E01EDDFAAA00B7795B /* DOMRectList.h in Headers */ = {isa = PBXBuildFile; fileRef = 468344DE1EDDFA5F00B7795B /* DOMRectList.h */; settings = {ATTRIBUTES = (Private, ); }; };
++		469CCCFE269D021C006E0314 /* BroadcastChannel.h in Headers */ = {isa = PBXBuildFile; fileRef = 469CCCFC269D0202006E0314 /* BroadcastChannel.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46AAAA3D25D3632000BAF42F /* AudioFileReaderCocoa.h in Headers */ = {isa = PBXBuildFile; fileRef = 46AAAA3A25D3631400BAF42F /* AudioFileReaderCocoa.h */; };
+ 		46B63F6C1C6E8D19002E914B /* JSEventTargetCustom.h in Headers */ = {isa = PBXBuildFile; fileRef = 46B63F6B1C6E8CDF002E914B /* JSEventTargetCustom.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46B650DD2296262700FD8AA4 /* PageIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = 46B650DB2296262700FD8AA4 /* PageIdentifier.h */; settings = {ATTRIBUTES = (Private, ); }; };
+@@ -1317,6 +1318,8 @@
+ 		46C83EFE1A9BBE2900A79A41 /* GeoNotifier.h in Headers */ = {isa = PBXBuildFile; fileRef = 46C83EFC1A9BBE2900A79A41 /* GeoNotifier.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46CA9C441F97BBE9004CFC3A /* VisibilityState.h in Headers */ = {isa = PBXBuildFile; fileRef = 46CA9C411F97BBE7004CFC3A /* VisibilityState.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46DBB6501AB8C96F00D9A813 /* PowerObserverMac.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DBB64E1AB8C96F00D9A813 /* PowerObserverMac.h */; settings = {ATTRIBUTES = (Private, ); }; };
++		46DD93D7269DE756001AFD88 /* BroadcastChannelIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DD93D5269DE74B001AFD88 /* BroadcastChannelIdentifier.h */; settings = {ATTRIBUTES = (Private, ); }; };
++		46DE9BB5269DF93E0024C5A6 /* BroadcastChannelRegistry.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DE9BB4269DF9320024C5A6 /* BroadcastChannelRegistry.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46DFF4981DC2603100B80B48 /* ShadowRootMode.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DFF4961DC2601300B80B48 /* ShadowRootMode.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		46DFF49C1DC2620B00B80B48 /* JSShadowRootMode.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DFF49A1DC261F900B80B48 /* JSShadowRootMode.h */; };
+ 		46E0C0DE23C006E9005E47AE /* DragEvent.h in Headers */ = {isa = PBXBuildFile; fileRef = 46E0C0DA23C006B3005E47AE /* DragEvent.h */; settings = {ATTRIBUTES = (Private, ); }; };
+@@ -8357,6 +8360,9 @@
+ 		468344DD1EDDFA5F00B7795B /* DOMRectList.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = DOMRectList.cpp; sourceTree = "<group>"; };
+ 		468344DE1EDDFA5F00B7795B /* DOMRectList.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DOMRectList.h; sourceTree = "<group>"; };
+ 		468B8BDE25CC849300F67822 /* JSBaseAudioContextCustom.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSBaseAudioContextCustom.cpp; sourceTree = "<group>"; };
++		469CCCFA269D0202006E0314 /* BroadcastChannel.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = BroadcastChannel.cpp; sourceTree = "<group>"; };
++		469CCCFC269D0202006E0314 /* BroadcastChannel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BroadcastChannel.h; sourceTree = "<group>"; };
++		469CCCFD269D0203006E0314 /* BroadcastChannel.idl */ = {isa = PBXFileReference; lastKnownFileType = text; path = BroadcastChannel.idl; sourceTree = "<group>"; };
+ 		46AAAA3A25D3631400BAF42F /* AudioFileReaderCocoa.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = AudioFileReaderCocoa.h; sourceTree = "<group>"; };
+ 		46AAAA3C25D3631400BAF42F /* AudioFileReaderCocoa.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = AudioFileReaderCocoa.cpp; sourceTree = "<group>"; };
+ 		46B63F6B1C6E8CDF002E914B /* JSEventTargetCustom.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = JSEventTargetCustom.h; sourceTree = "<group>"; };
+@@ -8393,6 +8399,8 @@
+ 		46CA9C411F97BBE7004CFC3A /* VisibilityState.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = VisibilityState.h; sourceTree = "<group>"; };
+ 		46CA9C421F97BBE7004CFC3A /* VisibilityState.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = VisibilityState.idl; sourceTree = "<group>"; };
+ 		46DBB64E1AB8C96F00D9A813 /* PowerObserverMac.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = PowerObserverMac.h; sourceTree = "<group>"; };
++		46DD93D5269DE74B001AFD88 /* BroadcastChannelIdentifier.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BroadcastChannelIdentifier.h; sourceTree = "<group>"; };
++		46DE9BB4269DF9320024C5A6 /* BroadcastChannelRegistry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = BroadcastChannelRegistry.h; sourceTree = "<group>"; };
+ 		46DFF4961DC2601300B80B48 /* ShadowRootMode.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ShadowRootMode.h; sourceTree = "<group>"; };
+ 		46DFF4971DC2601300B80B48 /* ShadowRootMode.idl */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = ShadowRootMode.idl; sourceTree = "<group>"; };
+ 		46DFF4991DC261F900B80B48 /* JSShadowRootMode.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = JSShadowRootMode.cpp; sourceTree = "<group>"; };
+@@ -30510,6 +30518,11 @@
+ 				7C1E8CFF1ED0C2BE00B1D983 /* BeforeUnloadEvent.idl */,
+ 				9372B5202559E51E00E058CF /* BoundaryPoint.cpp */,
+ 				9316DDFE240C64F8009340AA /* BoundaryPoint.h */,
++				469CCCFA269D0202006E0314 /* BroadcastChannel.cpp */,
++				469CCCFC269D0202006E0314 /* BroadcastChannel.h */,
++				469CCCFD269D0203006E0314 /* BroadcastChannel.idl */,
++				46DD93D5269DE74B001AFD88 /* BroadcastChannelIdentifier.h */,
++				46DE9BB4269DF9320024C5A6 /* BroadcastChannelRegistry.h */,
+ 				7C1E8D001ED0C2BE00B1D983 /* CallbackResult.h */,
+ 				6550B693099DF0270090D781 /* CDATASection.cpp */,
+ 				6550B694099DF0270090D781 /* CDATASection.h */,
+@@ -31910,6 +31923,9 @@
+ 				C2E1F43F1D6254E10094625C /* BreakLines.h in Headers */,
+ 				599E759011055A1F00D904FA /* Bridge.h in Headers */,
+ 				59B5977511086579007159E8 /* BridgeJSC.h in Headers */,
++				469CCCFE269D021C006E0314 /* BroadcastChannel.h in Headers */,
++				46DD93D7269DE756001AFD88 /* BroadcastChannelIdentifier.h in Headers */,
++				46DE9BB5269DF93E0024C5A6 /* BroadcastChannelRegistry.h in Headers */,
+ 				7A45033018DB717200377B34 /* BufferedLineReader.h in Headers */,
+ 				2DFA488F1DB541D000362B99 /* BufferSource.h in Headers */,
+ 				F55B3DB01251F12D003EF269 /* ButtonInputType.h in Headers */,
+diff --git a/Source/WebCore/bindings/js/WebCoreBuiltinNames.h b/Source/WebCore/bindings/js/WebCoreBuiltinNames.h
+index b50c654427bbd..0b5f8ee23e93b 100644
+--- a/Source/WebCore/bindings/js/WebCoreBuiltinNames.h
++++ b/Source/WebCore/bindings/js/WebCoreBuiltinNames.h
+@@ -64,6 +64,7 @@ namespace WebCore {
+     macro(BaseAudioContext) \
+     macro(BeforeLoadEvent) \
+     macro(BlobEvent) \
++    macro(BroadcastChannel) \
+     macro(Cache) \
+     macro(CacheStorage) \
+     macro(Client) \
+diff --git a/Source/WebCore/dom/BroadcastChannel.cpp b/Source/WebCore/dom/BroadcastChannel.cpp
+new file mode 100644
+index 0000000000000..8271d1f498d5f
+--- /dev/null
++++ b/Source/WebCore/dom/BroadcastChannel.cpp
+@@ -0,0 +1,177 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "BroadcastChannel.h"
++
++#include "BroadcastChannelRegistry.h"
++#include "EventNames.h"
++#include "MessageEvent.h"
++#include "Page.h"
++#include "SecurityOrigin.h"
++#include "SerializedScriptValue.h"
++#include "WorkerGlobalScope.h"
++#include "WorkerLoaderProxy.h"
++#include <wtf/HashMap.h>
++#include <wtf/IsoMallocInlines.h>
++#include <wtf/MainThread.h>
++
++namespace WebCore {
++
++WTF_MAKE_ISO_ALLOCATED_IMPL(BroadcastChannel);
++
++static Lock allBroadcastChannelsLock;
++static HashMap<BroadcastChannelIdentifier, BroadcastChannel*>& allBroadcastChannels() WTF_REQUIRES_LOCK(allBroadcastChannelsLock)
++{
++    static NeverDestroyed<HashMap<BroadcastChannelIdentifier, BroadcastChannel*>> map;
++    return map;
++}
++
++static HashMap<BroadcastChannelIdentifier, ScriptExecutionContextIdentifier>& channelToContextIdentifier()
++{
++    ASSERT(isMainThread());
++    static NeverDestroyed<HashMap<BroadcastChannelIdentifier, ScriptExecutionContextIdentifier>> map;
++    return map;
++}
++
++BroadcastChannel::BroadcastChannel(ScriptExecutionContext& context, const String& name)
++    : ActiveDOMObject(&context)
++    , m_name(name)
++    , m_origin(context.securityOrigin()->data())
++    , m_identifier(BroadcastChannelIdentifier::generateThreadSafe())
++{
++    {
++        Locker locker { allBroadcastChannelsLock };
++        allBroadcastChannels().add(m_identifier, this);
++    }
++
++    ensureOnMainThread([origin = crossThreadCopy(m_origin), name = crossThreadCopy(m_name), contextIdentifier = context.contextIdentifier(), channelIdentifier = m_identifier](auto& document) {
++        if (auto* page = document.page())
++            page->broadcastChannelRegistry().registerChannel(origin, name, channelIdentifier);
++        channelToContextIdentifier().add(channelIdentifier, contextIdentifier);
++    });
++}
++
++BroadcastChannel::~BroadcastChannel()
++{
++    close();
++    {
++        Locker locker { allBroadcastChannelsLock };
++        allBroadcastChannels().remove(m_identifier);
++    }
++}
++
++ExceptionOr<void> BroadcastChannel::postMessage(JSC::JSGlobalObject& globalObject, JSC::JSValue message)
++{
++    if (m_isClosed)
++        return Exception { InvalidStateError, "This BroadcastChannel is closed" };
++
++    Vector<RefPtr<MessagePort>> ports;
++    auto messageData = SerializedScriptValue::create(globalObject, message, { }, ports);
++    if (messageData.hasException())
++        return messageData.releaseException();
++    ASSERT(ports.isEmpty());
++
++    ensureOnMainThread([origin = crossThreadCopy(m_origin), name = crossThreadCopy(m_name), identifier = m_identifier, messageData = messageData.releaseReturnValue()](auto& document) mutable {
++        if (auto* page = document.page())
++            page->broadcastChannelRegistry().postMessage(origin, name, identifier, WTFMove(messageData));
++    });
++
++    return { };
++}
++
++void BroadcastChannel::close()
++{
++    if (m_isClosed)
++        return;
++
++    m_isClosed = true;
++    ensureOnMainThread([origin = crossThreadCopy(m_origin), name = crossThreadCopy(m_name), channelIdentifier = m_identifier](auto& document) {
++        if (auto* page = document.page())
++            page->broadcastChannelRegistry().unregisterChannel(origin, name, channelIdentifier);
++        channelToContextIdentifier().remove(channelIdentifier);
++    });
++}
++
++void BroadcastChannel::dispatchMessageTo(BroadcastChannelIdentifier channelIdentifier, Ref<SerializedScriptValue>&& message)
++{
++    ASSERT(isMainThread());
++    auto contextIdentifier = channelToContextIdentifier().get(channelIdentifier);
++    if (!contextIdentifier)
++        return;
++
++    ScriptExecutionContext::postTaskTo(contextIdentifier, [channelIdentifier, message = WTFMove(message)](auto&) mutable {
++        RefPtr<BroadcastChannel> channel;
++        {
++            Locker locker { allBroadcastChannelsLock };
++            channel = allBroadcastChannels().get(channelIdentifier);
++        }
++        if (channel)
++            channel->dispatchMessage(WTFMove(message));
++    });
++}
++
++void BroadcastChannel::dispatchMessage(Ref<SerializedScriptValue>&& message)
++{
++    if (m_isClosed)
++        return;
++
++    queueTaskKeepingObjectAlive(*this, TaskSource::PostedMessageQueue, [this, message = WTFMove(message)]() mutable {
++        if (!m_isClosed)
++            dispatchEvent(MessageEvent::create({ }, WTFMove(message), m_origin.toString()));
++    });
++}
++
++void BroadcastChannel::ensureOnMainThread(Function<void(Document&)>&& task)
++{
++    auto* context = scriptExecutionContext();
++    if (!context)
++        return;
++
++    if (is<Document>(*context))
++        task(downcast<Document>(*context));
++    else {
++        downcast<WorkerGlobalScope>(*context).thread().workerLoaderProxy().postTaskToLoader([task = WTFMove(task)](auto& context) {
++            task(downcast<Document>(context));
++        });
++    }
++}
++
++const char* BroadcastChannel::activeDOMObjectName() const
++{
++    return "BroadcastChannel";
++}
++
++void BroadcastChannel::eventListenersDidChange()
++{
++    m_hasRelevantEventListener = hasEventListeners(eventNames().messageEvent);
++}
++
++bool BroadcastChannel::virtualHasPendingActivity() const
++{
++    return !m_isClosed && m_hasRelevantEventListener;
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/dom/BroadcastChannel.h b/Source/WebCore/dom/BroadcastChannel.h
+new file mode 100644
+index 0000000000000..1ff58bda76622
+--- /dev/null
++++ b/Source/WebCore/dom/BroadcastChannel.h
+@@ -0,0 +1,92 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "ActiveDOMObject.h"
++#include "BroadcastChannelIdentifier.h"
++#include "EventTarget.h"
++#include "ExceptionOr.h"
++#include "SecurityOriginData.h"
++#include <wtf/Forward.h>
++#include <wtf/RefCounted.h>
++
++namespace JSC {
++class JSGlobalObject;
++class JSValue;
++}
++
++namespace WebCore {
++
++class SerializedScriptValue;
++
++class BroadcastChannel : public RefCounted<BroadcastChannel>, public EventTargetWithInlineData, public ActiveDOMObject {
++    WTF_MAKE_ISO_ALLOCATED(BroadcastChannel);
++public:
++    static Ref<BroadcastChannel> create(ScriptExecutionContext& context, const String& name)
++    {
++        auto channel = adoptRef(*new BroadcastChannel(context, name));
++        channel->suspendIfNeeded();
++        return channel;
++    }
++    ~BroadcastChannel();
++
++    using RefCounted<BroadcastChannel>::ref;
++    using RefCounted<BroadcastChannel>::deref;
++
++    BroadcastChannelIdentifier identifier() const { return m_identifier; }
++    const String& name() const { return m_name; }
++
++    ExceptionOr<void> postMessage(JSC::JSGlobalObject&, JSC::JSValue message);
++    void close();
++
++    WEBCORE_EXPORT static void dispatchMessageTo(BroadcastChannelIdentifier, Ref<SerializedScriptValue>&&);
++
++private:
++    BroadcastChannel(ScriptExecutionContext&, const String& name);
++
++    void dispatchMessage(Ref<SerializedScriptValue>&&);
++    void ensureOnMainThread(Function<void(Document&)>&&);
++
++    // EventTarget
++    EventTargetInterface eventTargetInterface() const final { return BroadcastChannelEventTargetInterfaceType; }
++    ScriptExecutionContext* scriptExecutionContext() const final { return ActiveDOMObject::scriptExecutionContext(); }
++    void refEventTarget() final { RefCounted<BroadcastChannel>::ref(); }
++    void derefEventTarget() final { RefCounted<BroadcastChannel>::deref(); }
++    void eventListenersDidChange() final;
++
++    // ActiveDOMObject
++    const char* activeDOMObjectName() const final;
++    bool virtualHasPendingActivity() const final;
++    void stop() final { close(); }
++
++    const String m_name;
++    const SecurityOriginData m_origin;
++    const BroadcastChannelIdentifier m_identifier;
++    bool m_isClosed { false };
++    bool m_hasRelevantEventListener { false };
++};
++
++} // namespace WebCore
+diff --git a/Source/WebCore/dom/BroadcastChannel.idl b/Source/WebCore/dom/BroadcastChannel.idl
+new file mode 100644
+index 0000000000000..fb5dab0b9ef8a
+--- /dev/null
++++ b/Source/WebCore/dom/BroadcastChannel.idl
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++[
++    ActiveDOMObject,
++    EnabledBySetting=BroadcastChannel,
++    Exposed=(Window,Worker)
++] interface BroadcastChannel : EventTarget {
++    [CallWith=ScriptExecutionContext] constructor(DOMString name);
++
++    readonly attribute DOMString name;
++    [CallWith=GlobalObject] undefined postMessage(any message);
++    undefined close();
++    attribute EventHandler onmessage;
++    attribute EventHandler onmessageerror;
++};
+diff --git a/Source/WebCore/dom/BroadcastChannelIdentifier.h b/Source/WebCore/dom/BroadcastChannelIdentifier.h
+new file mode 100644
+index 0000000000000..55b7ace2e1b12
+--- /dev/null
++++ b/Source/WebCore/dom/BroadcastChannelIdentifier.h
+@@ -0,0 +1,35 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include <wtf/ObjectIdentifier.h>
++
++namespace WebCore {
++
++enum BroadcastChannelIdentifierType { };
++using BroadcastChannelIdentifier = ObjectIdentifier<BroadcastChannelIdentifierType>;
++
++} // namespace WebCore
+diff --git a/Source/WebCore/dom/BroadcastChannelRegistry.h b/Source/WebCore/dom/BroadcastChannelRegistry.h
+new file mode 100644
+index 0000000000000..fa6ebc89493a9
+--- /dev/null
++++ b/Source/WebCore/dom/BroadcastChannelRegistry.h
+@@ -0,0 +1,44 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "BroadcastChannelIdentifier.h"
++#include <wtf/RefCounted.h>
++
++namespace WebCore {
++
++class SerializedScriptValue;
++struct SecurityOriginData;
++
++class BroadcastChannelRegistry : public RefCounted<BroadcastChannelRegistry> {
++public:
++    virtual ~BroadcastChannelRegistry() { }
++    virtual void registerChannel(const SecurityOriginData&, const String& name, BroadcastChannelIdentifier) = 0;
++    virtual void unregisterChannel(const SecurityOriginData&, const String& name, BroadcastChannelIdentifier) = 0;
++    virtual void postMessage(const SecurityOriginData&, const String& name, BroadcastChannelIdentifier source, Ref<SerializedScriptValue>&&) = 0;
++};
++
++} // namespace WebCore
+diff --git a/Source/WebCore/dom/DeviceOrientationAndMotionAccessController.h b/Source/WebCore/dom/DeviceOrientationAndMotionAccessController.h
+index 1b014b7665b01..d3867f2f62b7a 100644
+--- a/Source/WebCore/dom/DeviceOrientationAndMotionAccessController.h
++++ b/Source/WebCore/dom/DeviceOrientationAndMotionAccessController.h
+@@ -29,6 +29,7 @@
+ 
+ #include "DeviceOrientationOrMotionPermissionState.h"
+ #include "ExceptionOr.h"
++#include "SecurityOriginData.h"
+ #include <wtf/Function.h>
+ #include <wtf/Vector.h>
+ #include <wtf/WeakPtr.h>
+diff --git a/Source/WebCore/dom/DeviceOrientationEvent.cpp b/Source/WebCore/dom/DeviceOrientationEvent.cpp
+index a56d792bef47d..9a81052f637c8 100644
+--- a/Source/WebCore/dom/DeviceOrientationEvent.cpp
++++ b/Source/WebCore/dom/DeviceOrientationEvent.cpp
+@@ -26,8 +26,10 @@
+ #include "config.h"
+ #include "DeviceOrientationEvent.h"
+ 
++#include "DOMWindow.h"
+ #include "DeviceOrientationAndMotionAccessController.h"
+ #include "DeviceOrientationData.h"
++#include "Document.h"
+ #include "JSDOMPromiseDeferred.h"
+ #include <wtf/IsoMallocInlines.h>
+ 
+diff --git a/Source/WebCore/dom/DeviceOrientationEvent.h b/Source/WebCore/dom/DeviceOrientationEvent.h
+index 1eef36790bb95..70d5ad0e077a3 100644
+--- a/Source/WebCore/dom/DeviceOrientationEvent.h
++++ b/Source/WebCore/dom/DeviceOrientationEvent.h
+@@ -32,6 +32,7 @@
+ namespace WebCore {
+ 
+ class DeviceOrientationData;
++class Document;
+ template<typename IDLType> class DOMPromiseDeferred;
+ 
+ class DeviceOrientationEvent final : public Event {
+diff --git a/Source/WebCore/dom/EventTargetFactory.in b/Source/WebCore/dom/EventTargetFactory.in
+index c26b9be42f7b4..f60c8927a56bc 100644
+--- a/Source/WebCore/dom/EventTargetFactory.in
++++ b/Source/WebCore/dom/EventTargetFactory.in
+@@ -7,6 +7,7 @@ ApplePaySession conditional=APPLE_PAY
+ AudioNode conditional=WEB_AUDIO
+ AudioTrackList conditional=VIDEO
+ BaseAudioContext conditional=WEB_AUDIO
++BroadcastChannel
+ Clipboard
+ DedicatedWorkerGlobalScope
+ DOMApplicationCache
+diff --git a/Source/WebCore/loader/EmptyClients.cpp b/Source/WebCore/loader/EmptyClients.cpp
+index 17a6fa73abe30..5dcf9d0c67ee6 100644
+--- a/Source/WebCore/loader/EmptyClients.cpp
++++ b/Source/WebCore/loader/EmptyClients.cpp
+@@ -31,6 +31,7 @@
+ #include "AppHighlight.h"
+ #include "ApplicationCacheStorage.h"
+ #include "BackForwardClient.h"
++#include "BroadcastChannelRegistry.h"
+ #include "CacheStorageProvider.h"
+ #include "ColorChooser.h"
+ #include "ContextMenuClient.h"
+@@ -1163,6 +1164,20 @@ class EmptyMediaRecorderProvider final : public MediaRecorderProvider {
+ #endif
+ };
+ 
++class EmptyBroadcastChannelRegistry final : public BroadcastChannelRegistry {
++public:
++    static Ref<EmptyBroadcastChannelRegistry> create()
++    {
++        return adoptRef(*new EmptyBroadcastChannelRegistry);
++    }
++private:
++    EmptyBroadcastChannelRegistry() = default;
++
++    void registerChannel(const SecurityOriginData&, const String&, BroadcastChannelIdentifier) final { }
++    void unregisterChannel(const SecurityOriginData&, const String&, BroadcastChannelIdentifier) final { }
++    void postMessage(const SecurityOriginData&, const String&, BroadcastChannelIdentifier, Ref<SerializedScriptValue>&&) final { }
++};
++
+ PageConfiguration pageConfigurationWithEmptyClients(PAL::SessionID sessionID)
+ {
+     PageConfiguration pageConfiguration {
+@@ -1177,7 +1192,8 @@ PageConfiguration pageConfigurationWithEmptyClients(PAL::SessionID sessionID)
+         makeUniqueRef<EmptyProgressTrackerClient>(),
+         makeUniqueRef<EmptyFrameLoaderClient>(),
+         makeUniqueRef<DummySpeechRecognitionProvider>(),
+-        makeUniqueRef<EmptyMediaRecorderProvider>()
++        makeUniqueRef<EmptyMediaRecorderProvider>(),
++        EmptyBroadcastChannelRegistry::create()
+     };
+ 
+     static NeverDestroyed<EmptyChromeClient> dummyChromeClient;
+diff --git a/Source/WebCore/page/Page.cpp b/Source/WebCore/page/Page.cpp
+index ed9d8140eb704..d475abd1c66aa 100644
+--- a/Source/WebCore/page/Page.cpp
++++ b/Source/WebCore/page/Page.cpp
+@@ -29,6 +29,7 @@
+ #include "BackForwardCache.h"
+ #include "BackForwardClient.h"
+ #include "BackForwardController.h"
++#include "BroadcastChannelRegistry.h"
+ #include "CacheStorageProvider.h"
+ #include "CachedImage.h"
+ #include "CachedResourceLoader.h"
+@@ -291,6 +292,7 @@ Page::Page(PageConfiguration&& pageConfiguration)
+     , m_storageNamespaceProvider(*WTFMove(pageConfiguration.storageNamespaceProvider))
+     , m_userContentProvider(WTFMove(pageConfiguration.userContentProvider))
+     , m_visitedLinkStore(*WTFMove(pageConfiguration.visitedLinkStore))
++    , m_broadcastChannelRegistry(WTFMove(pageConfiguration.broadcastChannelRegistry))
+     , m_sessionID(pageConfiguration.sessionID)
+ #if ENABLE(VIDEO)
+     , m_playbackControlsManagerUpdateTimer(*this, &Page::playbackControlsManagerUpdateTimerFired)
+@@ -603,6 +605,11 @@ const String& Page::groupName() const
+     return m_group ? m_group->name() : nullAtom().string();
+ }
+ 
++void Page::setBroadcastChannelRegistry(Ref<BroadcastChannelRegistry>&& broadcastChannelRegistry)
++{
++    m_broadcastChannelRegistry = WTFMove(broadcastChannelRegistry);
++}
++
+ void Page::initGroup()
+ {
+     ASSERT(!m_singlePageGroup);
+diff --git a/Source/WebCore/page/Page.h b/Source/WebCore/page/Page.h
+index 7b390cbac6938..461e83320133e 100644
+--- a/Source/WebCore/page/Page.h
++++ b/Source/WebCore/page/Page.h
+@@ -93,6 +93,7 @@ class AlternativeTextClient;
+ class ApplicationCacheStorage;
+ class AuthenticatorCoordinator;
+ class BackForwardController;
++class BroadcastChannelRegistry;
+ class CacheStorageProvider;
+ class Chrome;
+ class ContextMenuController;
+@@ -281,6 +282,9 @@ class Page : public Supplementable<Page>, public CanMakeWeakPtr<Page> {
+ 
+     PageGroup& group();
+ 
++    BroadcastChannelRegistry& broadcastChannelRegistry() { return m_broadcastChannelRegistry; }
++    WEBCORE_EXPORT void setBroadcastChannelRegistry(Ref<BroadcastChannelRegistry>&&); // Only used by WebKitLegacy.
++
+     WEBCORE_EXPORT static void forEachPage(const WTF::Function<void(Page&)>&);
+     static unsigned nonUtilityPageCount();
+ 
+@@ -1083,6 +1087,7 @@ class Page : public Supplementable<Page>, public CanMakeWeakPtr<Page> {
+     Ref<StorageNamespaceProvider> m_storageNamespaceProvider;
+     Ref<UserContentProvider> m_userContentProvider;
+     Ref<VisitedLinkStore> m_visitedLinkStore;
++    Ref<BroadcastChannelRegistry> m_broadcastChannelRegistry;
+     RefPtr<WheelEventTestMonitor> m_wheelEventTestMonitor;
+     HashSet<ActivityStateChangeObserver*> m_activityStateChangeObservers;
+ 
+diff --git a/Source/WebCore/page/PageConfiguration.cpp b/Source/WebCore/page/PageConfiguration.cpp
+index 53a4f3e34cb3c..13a7a4eeebd93 100644
+--- a/Source/WebCore/page/PageConfiguration.cpp
++++ b/Source/WebCore/page/PageConfiguration.cpp
+@@ -58,7 +58,7 @@
+ 
+ namespace WebCore {
+ 
+-PageConfiguration::PageConfiguration(PAL::SessionID sessionID, UniqueRef<EditorClient>&& editorClient, Ref<SocketProvider>&& socketProvider, UniqueRef<LibWebRTCProvider>&& libWebRTCProvider, Ref<CacheStorageProvider>&& cacheStorageProvider, Ref<UserContentProvider>&& userContentProvider, Ref<BackForwardClient>&& backForwardClient, Ref<CookieJar>&& cookieJar, UniqueRef<ProgressTrackerClient>&& progressTrackerClient, UniqueRef<FrameLoaderClient>&& loaderClientForMainFrame, UniqueRef<SpeechRecognitionProvider>&& speechRecognitionProvider, UniqueRef<MediaRecorderProvider>&& mediaRecorderProvider)
++PageConfiguration::PageConfiguration(PAL::SessionID sessionID, UniqueRef<EditorClient>&& editorClient, Ref<SocketProvider>&& socketProvider, UniqueRef<LibWebRTCProvider>&& libWebRTCProvider, Ref<CacheStorageProvider>&& cacheStorageProvider, Ref<UserContentProvider>&& userContentProvider, Ref<BackForwardClient>&& backForwardClient, Ref<CookieJar>&& cookieJar, UniqueRef<ProgressTrackerClient>&& progressTrackerClient, UniqueRef<FrameLoaderClient>&& loaderClientForMainFrame, UniqueRef<SpeechRecognitionProvider>&& speechRecognitionProvider, UniqueRef<MediaRecorderProvider>&& mediaRecorderProvider, Ref<BroadcastChannelRegistry>&& broadcastChannelRegistry)
+     : sessionID(sessionID)
+     , editorClient(WTFMove(editorClient))
+     , socketProvider(WTFMove(socketProvider))
+@@ -69,6 +69,7 @@ PageConfiguration::PageConfiguration(PAL::SessionID sessionID, UniqueRef<EditorC
+     , loaderClientForMainFrame(WTFMove(loaderClientForMainFrame))
+     , cacheStorageProvider(WTFMove(cacheStorageProvider))
+     , userContentProvider(WTFMove(userContentProvider))
++    , broadcastChannelRegistry(WTFMove(broadcastChannelRegistry))
+     , speechRecognitionProvider(WTFMove(speechRecognitionProvider))
+     , mediaRecorderProvider(WTFMove(mediaRecorderProvider))
+ {
+diff --git a/Source/WebCore/page/PageConfiguration.h b/Source/WebCore/page/PageConfiguration.h
+index d36ee5ee8b63f..0f259d56d3a14 100644
+--- a/Source/WebCore/page/PageConfiguration.h
++++ b/Source/WebCore/page/PageConfiguration.h
+@@ -44,6 +44,7 @@ class AlternativeTextClient;
+ class ApplicationCacheStorage;
+ class AuthenticatorCoordinatorClient;
+ class BackForwardClient;
++class BroadcastChannelRegistry;
+ class CacheStorageProvider;
+ class CookieJar;
+ class ChromeClient;
+@@ -73,7 +74,7 @@ class SpeechSynthesisClient;
+ class PageConfiguration {
+     WTF_MAKE_NONCOPYABLE(PageConfiguration); WTF_MAKE_FAST_ALLOCATED;
+ public:
+-    WEBCORE_EXPORT PageConfiguration(PAL::SessionID, UniqueRef<EditorClient>&&, Ref<SocketProvider>&&, UniqueRef<LibWebRTCProvider>&&, Ref<CacheStorageProvider>&&, Ref<UserContentProvider>&&, Ref<BackForwardClient>&&, Ref<CookieJar>&&, UniqueRef<ProgressTrackerClient>&&, UniqueRef<FrameLoaderClient>&&, UniqueRef<SpeechRecognitionProvider>&&, UniqueRef<MediaRecorderProvider>&&);
++    WEBCORE_EXPORT PageConfiguration(PAL::SessionID, UniqueRef<EditorClient>&&, Ref<SocketProvider>&&, UniqueRef<LibWebRTCProvider>&&, Ref<CacheStorageProvider>&&, Ref<UserContentProvider>&&, Ref<BackForwardClient>&&, Ref<CookieJar>&&, UniqueRef<ProgressTrackerClient>&&, UniqueRef<FrameLoaderClient>&&, UniqueRef<SpeechRecognitionProvider>&&, UniqueRef<MediaRecorderProvider>&&, Ref<BroadcastChannelRegistry>&&);
+     WEBCORE_EXPORT ~PageConfiguration();
+     PageConfiguration(PageConfiguration&&);
+ 
+@@ -122,6 +123,7 @@ class PageConfiguration {
+     RefPtr<StorageNamespaceProvider> storageNamespaceProvider;
+     Ref<UserContentProvider> userContentProvider;
+     RefPtr<VisitedLinkStore> visitedLinkStore;
++    Ref<BroadcastChannelRegistry> broadcastChannelRegistry;
+     
+ #if ENABLE(DEVICE_ORIENTATION) && PLATFORM(IOS_FAMILY)
+     RefPtr<DeviceOrientationUpdateProvider> deviceOrientationUpdateProvider;
+diff --git a/Source/WebKit/CMakeLists.txt b/Source/WebKit/CMakeLists.txt
+index 08f52e5f78b04..95d8a966ffdd3 100644
+--- a/Source/WebKit/CMakeLists.txt
++++ b/Source/WebKit/CMakeLists.txt
+@@ -156,6 +156,7 @@ set(WebKit_MESSAGES_IN_FILES
+ 
+     NetworkProcess/IndexedDB/WebIDBServer
+ 
++    NetworkProcess/NetworkBroadcastChannelRegistry
+     NetworkProcess/NetworkConnectionToWebProcess
+     NetworkProcess/NetworkContentRuleListManager
+     NetworkProcess/NetworkProcess
+@@ -280,6 +281,7 @@ set(WebKit_MESSAGES_IN_FILES
+ 
+     WebProcess/UserContent/WebUserContentController
+ 
++    WebProcess/WebCoreSupport/WebBroadcastChannelRegistry
+     WebProcess/WebCoreSupport/WebSpeechRecognitionConnection
+ 
+     WebProcess/WebPage/DrawingArea
+diff --git a/Source/WebKit/DerivedSources-input.xcfilelist b/Source/WebKit/DerivedSources-input.xcfilelist
+index 0358688d31fdf..eb5815d99bc71 100644
+--- a/Source/WebKit/DerivedSources-input.xcfilelist
++++ b/Source/WebKit/DerivedSources-input.xcfilelist
+@@ -56,6 +56,7 @@ $(PROJECT_DIR)/GPUProcess/webrtc/RemoteSampleBufferDisplayLayerManager.messages.
+ $(PROJECT_DIR)/NetworkProcess/Cookies/WebCookieManager.messages.in
+ $(PROJECT_DIR)/NetworkProcess/CustomProtocols/LegacyCustomProtocolManager.messages.in
+ $(PROJECT_DIR)/NetworkProcess/IndexedDB/WebIDBServer.messages.in
++$(PROJECT_DIR)/NetworkProcess/NetworkBroadcastChannelRegistry.messages.in
+ $(PROJECT_DIR)/NetworkProcess/NetworkConnectionToWebProcess.messages.in
+ $(PROJECT_DIR)/NetworkProcess/NetworkContentRuleListManager.messages.in
+ $(PROJECT_DIR)/NetworkProcess/NetworkProcess.messages.in
+@@ -72,11 +73,11 @@ $(PROJECT_DIR)/NetworkProcess/webrtc/NetworkMDNSRegister.messages.in
+ $(PROJECT_DIR)/NetworkProcess/webrtc/NetworkRTCMonitor.messages.in
+ $(PROJECT_DIR)/NetworkProcess/webrtc/NetworkRTCProvider.messages.in
+ $(PROJECT_DIR)/NetworkProcess/webrtc/RTCDataChannelRemoteManagerProxy.messages.in
+-$(PROJECT_DIR)/Resources/SandboxProfiles/ios/com.apple.WebKit.WebContent.sb.in
+ $(PROJECT_DIR)/PluginProcess/PluginControllerProxy.messages.in
+ $(PROJECT_DIR)/PluginProcess/PluginProcess.messages.in
+ $(PROJECT_DIR)/PluginProcess/WebProcessConnection.messages.in
+ $(PROJECT_DIR)/PluginProcess/mac/com.apple.WebKit.plugin-common.sb.in
++$(PROJECT_DIR)/Resources/SandboxProfiles/ios/com.apple.WebKit.WebContent.sb.in
+ $(PROJECT_DIR)/Scripts/PreferencesTemplates/WebPageUpdatePreferences.cpp.erb
+ $(PROJECT_DIR)/Scripts/PreferencesTemplates/WebPreferencesDefinitions.h.erb
+ $(PROJECT_DIR)/Scripts/PreferencesTemplates/WebPreferencesExperimentalFeatures.cpp.erb
+@@ -188,6 +189,7 @@ $(PROJECT_DIR)/WebProcess/Storage/WebSWContextManagerConnection.messages.in
+ $(PROJECT_DIR)/WebProcess/UserContent/WebUserContentController.messages.in
+ $(PROJECT_DIR)/WebProcess/WebAuthentication/WebAuthenticatorCoordinator.messages.in
+ $(PROJECT_DIR)/WebProcess/WebAuthentication/WebAuthnProcessConnection.messages.in
++$(PROJECT_DIR)/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.messages.in
+ $(PROJECT_DIR)/WebProcess/WebCoreSupport/WebDeviceOrientationUpdateProvider.messages.in
+ $(PROJECT_DIR)/WebProcess/WebCoreSupport/WebSpeechRecognitionConnection.messages.in
+ $(PROJECT_DIR)/WebProcess/WebPage/Cocoa/TextCheckingControllerProxy.messages.in
+diff --git a/Source/WebKit/DerivedSources-output.xcfilelist b/Source/WebKit/DerivedSources-output.xcfilelist
+index 899565c2e4534..ba9ce47d0b549 100644
+--- a/Source/WebKit/DerivedSources-output.xcfilelist
++++ b/Source/WebKit/DerivedSources-output.xcfilelist
+@@ -76,6 +76,9 @@ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/MessageNames.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NPObjectMessageReceiverMessageReceiver.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NPObjectMessageReceiverMessages.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NPObjectMessageReceiverMessagesReplies.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkBroadcastChannelRegistryMessageReceiver.cpp
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkBroadcastChannelRegistryMessages.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkBroadcastChannelRegistryMessagesReplies.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkConnectionToWebProcessMessageReceiver.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkConnectionToWebProcessMessages.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/NetworkConnectionToWebProcessMessagesReplies.h
+@@ -387,6 +390,9 @@ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebAutomationSessionProxyMessageRec
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebAutomationSessionProxyMessages.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebAutomationSessionProxyMessagesReplies.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebAutomationSessionProxyScriptSource.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebBroadcastChannelRegistryMessageReceiver.cpp
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebBroadcastChannelRegistryMessages.h
++$(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebBroadcastChannelRegistryMessagesReplies.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebCacheStorageConnectionMessages.h
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebConnectionMessageReceiver.cpp
+ $(BUILT_PRODUCTS_DIR)/DerivedSources/WebKit2/WebConnectionMessages.h
+diff --git a/Source/WebKit/DerivedSources.make b/Source/WebKit/DerivedSources.make
+index 78a79296d152b..83e289b51fd8e 100644
+--- a/Source/WebKit/DerivedSources.make
++++ b/Source/WebKit/DerivedSources.make
+@@ -118,6 +118,7 @@ else
+ endif
+ 
+ MESSAGE_RECEIVERS = \
++	NetworkProcess/NetworkBroadcastChannelRegistry \
+ 	NetworkProcess/NetworkConnectionToWebProcess \
+ 	NetworkProcess/IndexedDB/WebIDBServer \
+ 	NetworkProcess/NetworkContentRuleListManager \
+@@ -214,6 +215,7 @@ MESSAGE_RECEIVERS = \
+ 	WebProcess/Network/webrtc/WebRTCMonitor \
+ 	WebProcess/Network/webrtc/WebMDNSRegister \
+ 	WebProcess/Network/webrtc/WebRTCResolver \
++	WebProcess/WebCoreSupport/WebBroadcastChannelRegistry \
+ 	WebProcess/WebCoreSupport/WebDeviceOrientationUpdateProvider \
+ 	WebProcess/WebCoreSupport/WebSpeechRecognitionConnection \
+ 	WebProcess/Speech/SpeechRecognitionRealtimeMediaSourceManager \
+diff --git a/Source/WebKit/NetworkProcess/Downloads/DownloadManager.cpp b/Source/WebKit/NetworkProcess/Downloads/DownloadManager.cpp
+index a8b943a521094..f8ac1368564f7 100644
+--- a/Source/WebKit/NetworkProcess/Downloads/DownloadManager.cpp
++++ b/Source/WebKit/NetworkProcess/Downloads/DownloadManager.cpp
+@@ -27,6 +27,7 @@
+ #include "DownloadManager.h"
+ 
+ #include "Download.h"
++#include "DownloadProxyMessages.h"
+ #include "NetworkConnectionToWebProcess.h"
+ #include "NetworkLoad.h"
+ #include "NetworkSession.h"
+diff --git a/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp
+new file mode 100644
+index 0000000000000..aaa0acd93975c
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.cpp
+@@ -0,0 +1,101 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "NetworkBroadcastChannelRegistry.h"
++
++#include "WebBroadcastChannelRegistryMessages.h"
++
++namespace WebKit {
++
++NetworkBroadcastChannelRegistry::NetworkBroadcastChannelRegistry() = default;
++
++void NetworkBroadcastChannelRegistry::registerChannel(IPC::Connection& connection, const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier channelIdentifier)
++{
++    auto& channelsForOrigin = m_broadcastChannels.ensure(origin, [] { return NameToChannelIdentifiersMap { }; }).iterator->value;
++    auto& channelsForName = channelsForOrigin.ensure(name, [] { return Vector<GlobalBroadcastChannelIdentifier> { }; }).iterator->value;
++    GlobalBroadcastChannelIdentifier globalChannelIdentifier { connection.uniqueID(), channelIdentifier };
++    ASSERT(!channelsForName.contains(globalChannelIdentifier));
++    channelsForName.append(WTFMove(globalChannelIdentifier));
++}
++
++void NetworkBroadcastChannelRegistry::unregisterChannel(IPC::Connection& connection, const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier channelIdentifier)
++{
++    auto channelsForOriginIterator = m_broadcastChannels.find(origin);
++    ASSERT(channelsForOriginIterator != m_broadcastChannels.end());
++    if (channelsForOriginIterator == m_broadcastChannels.end())
++        return;
++    auto channelsForNameIterator = channelsForOriginIterator->value.find(name);
++    ASSERT(channelsForNameIterator != channelsForOriginIterator->value.end());
++    if (channelsForNameIterator == channelsForOriginIterator->value.end())
++        return;
++
++    GlobalBroadcastChannelIdentifier globalChannelIdentifier { connection.uniqueID(), channelIdentifier };
++    ASSERT(channelsForNameIterator->value.contains(globalChannelIdentifier));
++    channelsForNameIterator->value.removeFirst(globalChannelIdentifier);
++}
++
++void NetworkBroadcastChannelRegistry::postMessage(IPC::Connection& connection, const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier source, WebCore::MessageWithMessagePorts&& message)
++{
++    auto channelsForOriginIterator = m_broadcastChannels.find(origin);
++    ASSERT(channelsForOriginIterator != m_broadcastChannels.end());
++    if (channelsForOriginIterator == m_broadcastChannels.end())
++        return;
++    auto channelsForNameIterator = channelsForOriginIterator->value.find(name);
++    ASSERT(channelsForNameIterator != channelsForOriginIterator->value.end());
++    if (channelsForNameIterator == channelsForOriginIterator->value.end())
++        return;
++
++    GlobalBroadcastChannelIdentifier sourceGlobalChannelIdentifier { connection.uniqueID(), source };
++    for (auto& globalIdentifier : channelsForNameIterator->value) {
++        if (globalIdentifier == sourceGlobalChannelIdentifier)
++            continue;
++
++        IPC::Connection::send(globalIdentifier.connectionIdentifier, Messages::WebBroadcastChannelRegistry::PostMessageToRemote(globalIdentifier.channelIndentifierInProcess, message), 0);
++    }
++}
++
++void NetworkBroadcastChannelRegistry::removeConnection(IPC::Connection& connection)
++{
++    Vector<WebCore::SecurityOriginData> originsToRemove;
++    for (auto& entry : m_broadcastChannels) {
++        Vector<String> namesToRemove;
++        for (auto& innerEntry : entry.value) {
++            innerEntry.value.removeAllMatching([connectionIdentifier = connection.uniqueID()](auto& globalIdentifier) {
++                return globalIdentifier.connectionIdentifier == connectionIdentifier;
++            });
++            if (innerEntry.value.isEmpty())
++                namesToRemove.append(innerEntry.key);
++        }
++        for (auto& nameToRemove : namesToRemove)
++            entry.value.remove(nameToRemove);
++        if (entry.value.isEmpty())
++            originsToRemove.append(entry.key);
++    }
++    for (auto& originToRemove : originsToRemove)
++        m_broadcastChannels.remove(originToRemove);
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.h b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.h
+new file mode 100644
+index 0000000000000..01b194618cd26
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.h
+@@ -0,0 +1,68 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "Connection.h"
++#include <WebCore/BroadcastChannelIdentifier.h>
++#include <WebCore/SecurityOriginData.h>
++#include <wtf/HashMap.h>
++
++namespace WebCore {
++struct MessageWithMessagePorts;
++}
++
++namespace WebKit {
++
++class NetworkBroadcastChannelRegistry {
++    WTF_MAKE_FAST_ALLOCATED;
++public:
++    NetworkBroadcastChannelRegistry();
++
++    void removeConnection(IPC::Connection&);
++
++    void didReceiveMessage(IPC::Connection&, IPC::Decoder&);
++
++    void registerChannel(IPC::Connection&, const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier);
++    void unregisterChannel(IPC::Connection&, const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier);
++    void postMessage(IPC::Connection&, const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier source, WebCore::MessageWithMessagePorts&&);
++
++private:
++    struct GlobalBroadcastChannelIdentifier {
++        IPC::Connection::UniqueID connectionIdentifier;
++        WebCore::BroadcastChannelIdentifier channelIndentifierInProcess;
++
++        bool operator==(const GlobalBroadcastChannelIdentifier& other) const
++        {
++            return connectionIdentifier == other.connectionIdentifier && channelIndentifierInProcess == other.channelIndentifierInProcess;
++        }
++    };
++
++    // FIXME: BroadcastChannel needs partitioning (https://github.com/whatwg/html/issues/5803).
++    using NameToChannelIdentifiersMap = HashMap<String, Vector<GlobalBroadcastChannelIdentifier>>;
++    HashMap<WebCore::SecurityOriginData, NameToChannelIdentifiersMap> m_broadcastChannels;
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.messages.in b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.messages.in
+new file mode 100644
+index 0000000000000..1aa9c1bfa8a5f
+--- /dev/null
++++ b/Source/WebKit/NetworkProcess/NetworkBroadcastChannelRegistry.messages.in
+@@ -0,0 +1,27 @@
++# Copyright (C) 2021 Apple Inc. All rights reserved.
++#
++# Redistribution and use in source and binary forms, with or without
++# modification, are permitted provided that the following conditions
++# are met:
++# 1.  Redistributions of source code must retain the above copyright
++#     notice, this list of conditions and the following disclaimer.
++# 2.  Redistributions in binary form must reproduce the above copyright
++#     notice, this list of conditions and the following disclaimer in the
++#     documentation and/or other materials provided with the distribution.
++#
++# THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS'' AND
++# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++# DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS BE LIABLE FOR
++# ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
++# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
++# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++messages -> NetworkBroadcastChannelRegistry NotRefCounted {
++    RegisterChannel(struct WebCore::SecurityOriginData origin, String name, WebCore::BroadcastChannelIdentifier channelIdentifier) WantsConnection
++    UnregisterChannel(struct WebCore::SecurityOriginData origin, String name, WebCore::BroadcastChannelIdentifier channelIdentifier) WantsConnection
++    PostMessage(struct WebCore::SecurityOriginData origin, String name, WebCore::BroadcastChannelIdentifier source, struct WebCore::MessageWithMessagePorts message) WantsConnection
++}
+diff --git a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+index 14fc0e0634d2d..5fae58964efcb 100644
+--- a/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkConnectionToWebProcess.cpp
+@@ -30,6 +30,7 @@
+ #include "CacheStorageEngineConnectionMessages.h"
+ #include "DataReference.h"
+ #include "Logging.h"
++#include "NetworkBroadcastChannelRegistryMessages.h"
+ #include "NetworkCache.h"
+ #include "NetworkConnectionToWebProcessMessages.h"
+ #include "NetworkLoad.h"
+@@ -195,6 +196,12 @@ void NetworkConnectionToWebProcess::didReceiveMessage(IPC::Connection& connectio
+         return;
+     }
+ 
++    if (decoder.messageReceiverName() == Messages::NetworkBroadcastChannelRegistry::messageReceiverName()) {
++        if (auto* networkSession = this->networkSession())
++            networkSession->broadcastChannelRegistry().didReceiveMessage(connection, decoder);
++        return;
++    }
++
+     if (decoder.messageReceiverName() == Messages::NetworkResourceLoader::messageReceiverName()) {
+         RELEASE_ASSERT(RunLoop::isMain());
+         RELEASE_ASSERT(decoder.destinationID());
+@@ -368,6 +375,9 @@ void NetworkConnectionToWebProcess::didClose(IPC::Connection& connection)
+     while (!m_networkResourceLoaders.isEmpty())
+         m_networkResourceLoaders.begin()->value->abort();
+ 
++    if (auto* networkSession = this->networkSession())
++        networkSession->broadcastChannelRegistry().removeConnection(connection);
++
+     // All trackers of resources that were in the middle of being loaded were
+     // stopped with the abort() calls above, but we still need to sweep up the
+     // root activity trackers.
+diff --git a/Source/WebKit/NetworkProcess/NetworkSession.cpp b/Source/WebKit/NetworkProcess/NetworkSession.cpp
+index 9d2567aa2f508..5d9b9bf226431 100644
+--- a/Source/WebKit/NetworkProcess/NetworkSession.cpp
++++ b/Source/WebKit/NetworkProcess/NetworkSession.cpp
+@@ -27,6 +27,7 @@
+ #include "NetworkSession.h"
+ 
+ #include "Logging.h"
++#include "NetworkBroadcastChannelRegistry.h"
+ #include "NetworkLoadScheduler.h"
+ #include "NetworkProcess.h"
+ #include "NetworkProcessProxyMessages.h"
+@@ -91,6 +92,7 @@ NetworkSession::NetworkSession(NetworkProcess& networkProcess, const NetworkSess
+     , m_firstPartyWebsiteDataRemovalMode(parameters.resourceLoadStatisticsParameters.firstPartyWebsiteDataRemovalMode)
+     , m_standaloneApplicationDomain(parameters.resourceLoadStatisticsParameters.standaloneApplicationDomain)
+ #endif
++    , m_broadcastChannelRegistry(makeUniqueRef<NetworkBroadcastChannelRegistry>())
+     , m_testSpeedMultiplier(parameters.testSpeedMultiplier)
+     , m_allowsServerPreconnect(parameters.allowsServerPreconnect)
+ {
+diff --git a/Source/WebKit/NetworkProcess/NetworkSession.h b/Source/WebKit/NetworkProcess/NetworkSession.h
+index c38dec1a13c51..0dcfb27cc2fa8 100644
+--- a/Source/WebKit/NetworkProcess/NetworkSession.h
++++ b/Source/WebKit/NetworkProcess/NetworkSession.h
+@@ -58,6 +58,7 @@ class NetworkDataTask;
+ class NetworkLoadScheduler;
+ class NetworkProcess;
+ class NetworkResourceLoader;
++class NetworkBroadcastChannelRegistry;
+ class NetworkSocketChannel;
+ class PrivateClickMeasurementManager;
+ class WebPageNetworkParameters;
+@@ -148,6 +149,7 @@ class NetworkSession : public CanMakeWeakPtr<NetworkSession> {
+     virtual void addWebSocketTask(WebPageProxyIdentifier, WebSocketTask&) { }
+ 
+     WebCore::BlobRegistryImpl& blobRegistry() { return m_blobRegistry; }
++    NetworkBroadcastChannelRegistry& broadcastChannelRegistry() { return m_broadcastChannelRegistry; }
+ 
+     unsigned testSpeedMultiplier() const { return m_testSpeedMultiplier; }
+     bool allowsServerPreconnect() const { return m_allowsServerPreconnect; }
+@@ -213,6 +215,7 @@ class NetworkSession : public CanMakeWeakPtr<NetworkSession> {
+     RefPtr<NetworkCache::Cache> m_cache;
+     std::unique_ptr<NetworkLoadScheduler> m_networkLoadScheduler;
+     WebCore::BlobRegistryImpl m_blobRegistry;
++    UniqueRef<NetworkBroadcastChannelRegistry> m_broadcastChannelRegistry;
+     unsigned m_testSpeedMultiplier { 1 };
+     bool m_allowsServerPreconnect { true };
+ 
+diff --git a/Source/WebKit/Scripts/webkit/messages.py b/Source/WebKit/Scripts/webkit/messages.py
+index d8fd96a29e910..460999eff9af3 100644
+--- a/Source/WebKit/Scripts/webkit/messages.py
++++ b/Source/WebKit/Scripts/webkit/messages.py
+@@ -271,6 +271,7 @@ def types_that_cannot_be_forward_declared():
+         'MachSendRight',
+         'MediaTime',
+         'String',
++        'WebCore::BroadcastChannelIdentifier',
+         'WebCore::DestinationColorSpace',
+         'WebCore::DiagnosticLoggingDomain',
+         'WebCore::DictationContext',
+diff --git a/Source/WebKit/Sources.txt b/Source/WebKit/Sources.txt
+index afd5a20f6eb79..f3031e792beb4 100644
+--- a/Source/WebKit/Sources.txt
++++ b/Source/WebKit/Sources.txt
+@@ -60,6 +60,7 @@ GPUProcess/webrtc/RemoteSampleBufferDisplayLayerManager.cpp
+ NetworkProcess/PrivateClickMeasurementManager.cpp
+ NetworkProcess/PrivateClickMeasurementNetworkLoader.cpp
+ NetworkProcess/NetworkActivityTracker.cpp
++NetworkProcess/NetworkBroadcastChannelRegistry.cpp
+ NetworkProcess/NetworkCORSPreflightChecker.cpp
+ NetworkProcess/NetworkConnectionToWebProcess.cpp
+ NetworkProcess/NetworkContentRuleListManager.cpp
+@@ -678,6 +679,7 @@ WebProcess/WebAuthentication/WebAuthnProcessConnection.cpp
+ 
+ WebProcess/WebCoreSupport/SessionStateConversion.cpp
+ WebProcess/WebCoreSupport/ShareableBitmapUtilities.cpp
++WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.cpp
+ WebProcess/WebCoreSupport/WebChromeClient.cpp
+ WebProcess/WebCoreSupport/WebColorChooser.cpp
+ WebProcess/WebCoreSupport/WebContextMenuClient.cpp
+@@ -728,6 +730,7 @@ WebProcess/WebStorage/WebStorageNamespaceProvider.cpp
+ 
+ WebProcess/XR/PlatformXRSystemProxy.cpp
+ 
++NetworkBroadcastChannelRegistryMessageReceiver.cpp
+ RTCDataChannelRemoteManagerMessageReceiver.cpp
+ RTCDataChannelRemoteManagerProxyMessageReceiver.cpp
+ RemoteAudioMediaStreamTrackRendererInternalUnitManagerMessageReceiver.cpp
+@@ -735,3 +738,4 @@ RemoteGraphicsContextGLMessageReceiver.cpp
+ RemoteGraphicsContextGLProxyMessageReceiver.cpp
+ PlatformXRSystemMessageReceiver.cpp
+ PlatformXRSystemProxyMessageReceiver.cpp
++WebBroadcastChannelRegistryMessageReceiver.cpp
+diff --git a/Source/WebKit/WebKit.xcodeproj/project.pbxproj b/Source/WebKit/WebKit.xcodeproj/project.pbxproj
+index f189dc1d2644d..224606cc5e15d 100644
+--- a/Source/WebKit/WebKit.xcodeproj/project.pbxproj
++++ b/Source/WebKit/WebKit.xcodeproj/project.pbxproj
+@@ -988,6 +988,8 @@
+ 		46C392292316EC4D008EED9B /* WebPageProxyIdentifier.h in Headers */ = {isa = PBXBuildFile; fileRef = 46C392282316EC4D008EED9B /* WebPageProxyIdentifier.h */; };
+ 		46CE3B1123D8C8490016A96A /* WebBackForwardListCounts.h in Headers */ = {isa = PBXBuildFile; fileRef = 46CE3B1023D8C83D0016A96A /* WebBackForwardListCounts.h */; };
+ 		46DF063C1F3905F8001980BB /* NetworkCORSPreflightChecker.h in Headers */ = {isa = PBXBuildFile; fileRef = 46DF063A1F3905E5001980BB /* NetworkCORSPreflightChecker.h */; };
++		46EE2849269E04AC00DD48AB /* WebBroadcastChannelRegistry.h in Headers */ = {isa = PBXBuildFile; fileRef = 46EE2848269E049B00DD48AB /* WebBroadcastChannelRegistry.h */; };
++		46EE284D269E052500DD48AB /* NetworkBroadcastChannelRegistry.h in Headers */ = {isa = PBXBuildFile; fileRef = 46EE284C269E051700DD48AB /* NetworkBroadcastChannelRegistry.h */; };
+ 		46F38E8C2416E6730059375A /* RunningBoardServicesSPI.h in Headers */ = {isa = PBXBuildFile; fileRef = 46F38E8B2416E66D0059375A /* RunningBoardServicesSPI.h */; };
+ 		46F9B26323526EF3006FE5FA /* WebBackForwardCacheEntry.h in Headers */ = {isa = PBXBuildFile; fileRef = 46F9B26223526ED0006FE5FA /* WebBackForwardCacheEntry.h */; };
+ 		493102BD2683F3D0002BB885 /* AppPrivacyReport.h in Headers */ = {isa = PBXBuildFile; fileRef = 493102BC2683F3A5002BB885 /* AppPrivacyReport.h */; };
+@@ -3951,6 +3953,11 @@
+ 		46CE3B1023D8C83D0016A96A /* WebBackForwardListCounts.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebBackForwardListCounts.h; sourceTree = "<group>"; };
+ 		46DF06391F3905E5001980BB /* NetworkCORSPreflightChecker.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NetworkCORSPreflightChecker.cpp; sourceTree = "<group>"; };
+ 		46DF063A1F3905E5001980BB /* NetworkCORSPreflightChecker.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NetworkCORSPreflightChecker.h; sourceTree = "<group>"; };
++		46EE2847269E049B00DD48AB /* WebBroadcastChannelRegistry.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WebBroadcastChannelRegistry.cpp; sourceTree = "<group>"; };
++		46EE2848269E049B00DD48AB /* WebBroadcastChannelRegistry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebBroadcastChannelRegistry.h; sourceTree = "<group>"; };
++		46EE284A269E051700DD48AB /* NetworkBroadcastChannelRegistry.messages.in */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text; path = NetworkBroadcastChannelRegistry.messages.in; sourceTree = "<group>"; };
++		46EE284B269E051700DD48AB /* NetworkBroadcastChannelRegistry.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NetworkBroadcastChannelRegistry.cpp; sourceTree = "<group>"; };
++		46EE284C269E051700DD48AB /* NetworkBroadcastChannelRegistry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NetworkBroadcastChannelRegistry.h; sourceTree = "<group>"; };
+ 		46F38E8B2416E66D0059375A /* RunningBoardServicesSPI.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = RunningBoardServicesSPI.h; sourceTree = "<group>"; };
+ 		46F9B26223526ED0006FE5FA /* WebBackForwardCacheEntry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebBackForwardCacheEntry.h; sourceTree = "<group>"; };
+ 		493102BC2683F3A5002BB885 /* AppPrivacyReport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AppPrivacyReport.h; sourceTree = "<group>"; };
+@@ -8664,6 +8671,9 @@
+ 				93B26143227D143100B97A76 /* WebStorage */,
+ 				53F3CAA5206C443E0086490E /* NetworkActivityTracker.cpp */,
+ 				535BCB902069C49C00CCCE02 /* NetworkActivityTracker.h */,
++				46EE284B269E051700DD48AB /* NetworkBroadcastChannelRegistry.cpp */,
++				46EE284C269E051700DD48AB /* NetworkBroadcastChannelRegistry.h */,
++				46EE284A269E051700DD48AB /* NetworkBroadcastChannelRegistry.messages.in */,
+ 				513A16491630A9BF005D7D22 /* NetworkConnectionToWebProcess.cpp */,
+ 				513A164A1630A9BF005D7D22 /* NetworkConnectionToWebProcess.h */,
+ 				513A164B1630A9BF005D7D22 /* NetworkConnectionToWebProcess.messages.in */,
+@@ -9883,6 +9893,8 @@
+ 				F43A9CDE25D72E2D00990E26 /* ShareableBitmapUtilities.cpp */,
+ 				F43A9CDD25D72E0C00990E26 /* ShareableBitmapUtilities.h */,
+ 				CEDA12DE152CCAE800D9E08D /* WebAlternativeTextClient.h */,
++				46EE2847269E049B00DD48AB /* WebBroadcastChannelRegistry.cpp */,
++				46EE2848269E049B00DD48AB /* WebBroadcastChannelRegistry.h */,
+ 				E3A86FBC26958E330059264D /* WebCaptionPreferencesDelegate.cpp */,
+ 				E3A86FBB26958D830059264D /* WebCaptionPreferencesDelegate.h */,
+ 				BC111A53112F4FBB00337BAB /* WebChromeClient.cpp */,
+@@ -12178,6 +12190,7 @@
+ 				1A4A9C5612B816CF008FE984 /* NetscapePluginModule.h in Headers */,
+ 				1AA5889211EE70400061B882 /* NetscapePluginStream.h in Headers */,
+ 				535BCB922069C49C00CCCE02 /* NetworkActivityTracker.h in Headers */,
++				46EE284D269E052500DD48AB /* NetworkBroadcastChannelRegistry.h in Headers */,
+ 				E4436ECC1A0D040B00EAD204 /* NetworkCache.h in Headers */,
+ 				E49D40D71AD3FB170066B7B9 /* NetworkCacheBlobStorage.h in Headers */,
+ 				E489D28C1A0A2DB80078C06A /* NetworkCacheCoders.h in Headers */,
+@@ -12508,6 +12521,7 @@
+ 				46CE3B1123D8C8490016A96A /* WebBackForwardListCounts.h in Headers */,
+ 				518D2CAE12D5153B003BB93B /* WebBackForwardListItem.h in Headers */,
+ 				BC72B9FB11E6476B001EB4EA /* WebBackForwardListProxy.h in Headers */,
++				46EE2849269E04AC00DD48AB /* WebBroadcastChannelRegistry.h in Headers */,
+ 				41897ED11F415D680016FA42 /* WebCacheStorageConnection.h in Headers */,
+ 				41D129DA1F3D101800D15E47 /* WebCacheStorageProvider.h in Headers */,
+ 				BCF50728124329AA005955AE /* WebCertificateInfo.h in Headers */,
+diff --git a/Source/WebKit/WebProcess/Network/NetworkProcessConnection.cpp b/Source/WebKit/WebProcess/Network/NetworkProcessConnection.cpp
+index 54376ea1e26f4..fb7536cf754e4 100644
+--- a/Source/WebKit/WebProcess/Network/NetworkProcessConnection.cpp
++++ b/Source/WebKit/WebProcess/Network/NetworkProcessConnection.cpp
+@@ -32,6 +32,8 @@
+ #include "RTCDataChannelRemoteManager.h"
+ #include "StorageAreaMap.h"
+ #include "StorageAreaMapMessages.h"
++#include "WebBroadcastChannelRegistry.h"
++#include "WebBroadcastChannelRegistryMessages.h"
+ #include "WebCacheStorageProvider.h"
+ #include "WebCookieJar.h"
+ #include "WebCoreArgumentCoders.h"
+@@ -94,6 +96,10 @@ void NetworkProcessConnection::didReceiveMessage(IPC::Connection& connection, IP
+             webResourceLoader->didReceiveWebResourceLoaderMessage(connection, decoder);
+         return;
+     }
++    if (decoder.messageReceiverName() == Messages::WebBroadcastChannelRegistry::messageReceiverName()) {
++        WebProcess::singleton().broadcastChannelRegistry().didReceiveMessage(connection, decoder);
++        return;
++    }
+     if (decoder.messageReceiverName() == Messages::WebSocketStream::messageReceiverName()) {
+         if (auto* stream = WebSocketStream::streamWithIdentifier(makeObjectIdentifier<WebSocketIdentifierType>(decoder.destinationID())))
+             stream->didReceiveMessage(connection, decoder);
+diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.cpp b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.cpp
+new file mode 100644
+index 0000000000000..789c163f6b586
+--- /dev/null
++++ b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.cpp
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "WebBroadcastChannelRegistry.h"
++
++#include "NetworkBroadcastChannelRegistryMessages.h"
++#include "NetworkProcessConnection.h"
++#include "WebProcess.h"
++#include <WebCore/BroadcastChannel.h>
++#include <WebCore/MessageWithMessagePorts.h>
++
++namespace WebKit {
++
++static inline IPC::Connection& networkProcessConnection()
++{
++    return WebProcess::singleton().ensureNetworkProcessConnection().connection();
++}
++
++void WebBroadcastChannelRegistry::registerChannel(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier identifier)
++{
++    networkProcessConnection().send(Messages::NetworkBroadcastChannelRegistry::RegisterChannel { origin, name, identifier }, 0);
++}
++
++void WebBroadcastChannelRegistry::unregisterChannel(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier identifier)
++{
++    networkProcessConnection().send(Messages::NetworkBroadcastChannelRegistry::UnregisterChannel { origin, name, identifier }, 0);
++}
++
++void WebBroadcastChannelRegistry::postMessage(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier source, Ref<WebCore::SerializedScriptValue>&& message)
++{
++    networkProcessConnection().send(Messages::NetworkBroadcastChannelRegistry::PostMessage { origin, name, source, WebCore::MessageWithMessagePorts { WTFMove(message), { } } }, 0);
++}
++
++void WebBroadcastChannelRegistry::postMessageToRemote(WebCore::BroadcastChannelIdentifier identifier, WebCore::MessageWithMessagePorts&& message)
++{
++    WebCore::BroadcastChannel::dispatchMessageTo(identifier, message.message.releaseNonNull());
++}
++
++} // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.h b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.h
+new file mode 100644
+index 0000000000000..5d4f6c408a17b
+--- /dev/null
++++ b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.h
+@@ -0,0 +1,56 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "Connection.h"
++#include <WebCore/BroadcastChannelRegistry.h>
++
++namespace WebCore {
++struct MessageWithMessagePorts;
++}
++
++namespace WebKit {
++
++class WebBroadcastChannelRegistry final : public WebCore::BroadcastChannelRegistry {
++public:
++    static Ref<WebBroadcastChannelRegistry> create()
++    {
++        return adoptRef(*new WebBroadcastChannelRegistry);
++    }
++
++    void registerChannel(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier) final;
++    void unregisterChannel(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier) final;
++    void postMessage(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier source, Ref<WebCore::SerializedScriptValue>&&) final;
++
++    void didReceiveMessage(IPC::Connection&, IPC::Decoder&);
++
++private:
++    WebBroadcastChannelRegistry() = default;
++
++    void postMessageToRemote(WebCore::BroadcastChannelIdentifier, WebCore::MessageWithMessagePorts&&);
++};
++
++} // namespace WebKit
+diff --git a/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.messages.in b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.messages.in
+new file mode 100644
+index 0000000000000..b04173affb46b
+--- /dev/null
++++ b/Source/WebKit/WebProcess/WebCoreSupport/WebBroadcastChannelRegistry.messages.in
+@@ -0,0 +1,25 @@
++# Copyright (C) 2021 Apple Inc. All rights reserved.
++#
++# Redistribution and use in source and binary forms, with or without
++# modification, are permitted provided that the following conditions
++# are met:
++# 1.  Redistributions of source code must retain the above copyright
++#     notice, this list of conditions and the following disclaimer.
++# 2.  Redistributions in binary form must reproduce the above copyright
++#     notice, this list of conditions and the following disclaimer in the
++#     documentation and/or other materials provided with the distribution.
++#
++# THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS'' AND
++# ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
++# WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
++# DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS BE LIABLE FOR
++# ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
++# DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
++# SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
++# CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
++# OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++# OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++
++messages -> WebBroadcastChannelRegistry {
++    PostMessageToRemote(WebCore::BroadcastChannelIdentifier destination, struct WebCore::MessageWithMessagePorts message)
++}
+diff --git a/Source/WebKit/WebProcess/WebPage/WebPage.cpp b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+index cd448c533b07f..4ae58fdd65e85 100644
+--- a/Source/WebKit/WebProcess/WebPage/WebPage.cpp
++++ b/Source/WebKit/WebProcess/WebPage/WebPage.cpp
+@@ -76,6 +76,7 @@
+ #include "WebAlternativeTextClient.h"
+ #include "WebBackForwardListItem.h"
+ #include "WebBackForwardListProxy.h"
++#include "WebBroadcastChannelRegistry.h"
+ #include "WebCacheStorageProvider.h"
+ #include "WebChromeClient.h"
+ #include "WebColorChooser.h"
+@@ -560,7 +561,8 @@ WebPage::WebPage(PageIdentifier pageID, WebPageCreationParameters&& parameters)
+         makeUniqueRef<WebProgressTrackerClient>(*this),
+         makeUniqueRef<WebFrameLoaderClient>(m_mainFrame.copyRef()),
+         makeUniqueRef<WebSpeechRecognitionProvider>(m_identifier),
+-        makeUniqueRef<MediaRecorderProvider>(*this)
++        makeUniqueRef<MediaRecorderProvider>(*this),
++        WebProcess::singleton().broadcastChannelRegistry()
+     );
+     pageConfiguration.chromeClient = new WebChromeClient(*this);
+ #if ENABLE(CONTEXT_MENUS)
+diff --git a/Source/WebKit/WebProcess/WebProcess.cpp b/Source/WebKit/WebProcess/WebProcess.cpp
+index 87cc422a592db..133362315d50f 100644
+--- a/Source/WebKit/WebProcess/WebProcess.cpp
++++ b/Source/WebKit/WebProcess/WebProcess.cpp
+@@ -54,6 +54,7 @@
+ #include "StorageAreaMap.h"
+ #include "UserData.h"
+ #include "WebAutomationSessionProxy.h"
++#include "WebBroadcastChannelRegistry.h"
+ #include "WebCacheStorageProvider.h"
+ #include "WebConnectionToUIProcess.h"
+ #include "WebCookieJar.h"
+@@ -270,6 +271,7 @@ WebProcess::WebProcess()
+     , m_webInspectorInterruptDispatcher(WebInspectorInterruptDispatcher::create())
+     , m_webLoaderStrategy(*new WebLoaderStrategy)
+     , m_cacheStorageProvider(WebCacheStorageProvider::create())
++    , m_broadcastChannelRegistry(WebBroadcastChannelRegistry::create())
+     , m_cookieJar(WebCookieJar::create())
+     , m_dnsPrefetchHystereris([this](PAL::HysteresisState state) { if (state == PAL::HysteresisState::Stopped) m_dnsPrefetchedHosts.clear(); })
+ #if ENABLE(NETSCAPE_PLUGIN_API)
+diff --git a/Source/WebKit/WebProcess/WebProcess.h b/Source/WebKit/WebProcess/WebProcess.h
+index 7678ac3e1997c..f60455e33f97d 100644
+--- a/Source/WebKit/WebProcess/WebProcess.h
++++ b/Source/WebKit/WebProcess/WebProcess.h
+@@ -133,6 +133,7 @@ class UserData;
+ class WaylandCompositorDisplay;
+ class WebAuthnProcessConnection;
+ class WebAutomationSessionProxy;
++class WebBroadcastChannelRegistry;
+ class WebCacheStorageProvider;
+ class WebCookieJar;
+ class WebCompiledContentRuleListData;
+@@ -335,6 +336,7 @@ class WebProcess : public AuxiliaryProcess
+     WebAutomationSessionProxy* automationSessionProxy() { return m_automationSessionProxy.get(); }
+ 
+     WebCacheStorageProvider& cacheStorageProvider() { return m_cacheStorageProvider.get(); }
++    WebBroadcastChannelRegistry& broadcastChannelRegistry() { return m_broadcastChannelRegistry.get(); }
+     WebCookieJar& cookieJar() { return m_cookieJar.get(); }
+     WebSocketChannelManager& webSocketChannelManager() { return m_webSocketChannelManager; }
+ 
+@@ -661,6 +663,7 @@ class WebProcess : public AuxiliaryProcess
+ #endif
+ 
+     Ref<WebCacheStorageProvider> m_cacheStorageProvider;
++    Ref<WebBroadcastChannelRegistry> m_broadcastChannelRegistry;
+     Ref<WebCookieJar> m_cookieJar;
+     WebSocketChannelManager m_webSocketChannelManager;
+ 
+diff --git a/Source/WebKitLegacy/CMakeLists.txt b/Source/WebKitLegacy/CMakeLists.txt
+index 5fc3b31cc4e62..6589676952c3d 100644
+--- a/Source/WebKitLegacy/CMakeLists.txt
++++ b/Source/WebKitLegacy/CMakeLists.txt
+@@ -20,6 +20,7 @@ set(WebKitLegacy_SOURCES
+     Storage/WebStorageNamespaceProvider.cpp
+ 
+     WebCoreSupport/NetworkStorageSessionMap.cpp
++    WebCoreSupport/WebBroadcastChannelRegistry.cpp
+     WebCoreSupport/WebResourceLoadScheduler.cpp
+     WebCoreSupport/WebViewGroup.cpp
+ )
+diff --git a/Source/WebKitLegacy/Sources.txt b/Source/WebKitLegacy/Sources.txt
+index e2c93cf099151..e30868e977233 100644
+--- a/Source/WebKitLegacy/Sources.txt
++++ b/Source/WebKitLegacy/Sources.txt
+@@ -22,4 +22,5 @@
+ // THE POSSIBILITY OF SUCH DAMAGE.
+ 
+ WebCoreSupport/NetworkStorageSessionMap.cpp
++WebCoreSupport/WebBroadcastChannelRegistry.cpp
+ WebCoreSupport/WebResourceLoadScheduler.cpp
+diff --git a/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.cpp b/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.cpp
+new file mode 100644
+index 0000000000000..1126e3a930822
+--- /dev/null
++++ b/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.cpp
+@@ -0,0 +1,83 @@
++/*
++ * Copyright (C) 2019 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "WebBroadcastChannelRegistry.h"
++
++#include <WebCore/BroadcastChannel.h>
++#include <WebCore/SerializedScriptValue.h>
++#include <wtf/HashMap.h>
++#include <wtf/NeverDestroyed.h>
++
++Ref<WebBroadcastChannelRegistry> WebBroadcastChannelRegistry::getOrCreate(bool privateSession)
++{
++    static NeverDestroyed<WeakPtr<WebBroadcastChannelRegistry>> defaultSessionRegistry;
++    static NeverDestroyed<WeakPtr<WebBroadcastChannelRegistry>> privateSessionRegistry;
++    auto& existingRegistry = privateSession ? privateSessionRegistry : defaultSessionRegistry;
++    if (existingRegistry.get())
++        return *existingRegistry.get();
++
++    auto registry = adoptRef(*new WebBroadcastChannelRegistry);
++    existingRegistry.get() = makeWeakPtr(registry.get());
++    return registry;
++}
++
++void WebBroadcastChannelRegistry::registerChannel(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier identifier)
++{
++    ASSERT(isMainThread());
++    auto& channelsForOrigin = m_channels.ensure(origin, [] { return NameToChannelIdentifiersMap { }; }).iterator->value;
++    auto& channelsForName = channelsForOrigin.ensure(name, [] { return Vector<WebCore::BroadcastChannelIdentifier> { }; }).iterator->value;
++    ASSERT(!channelsForName.contains(identifier));
++    channelsForName.append(identifier);
++}
++
++void WebBroadcastChannelRegistry::unregisterChannel(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier identifier)
++{
++    ASSERT(isMainThread());
++    auto channelsForOriginIterator = m_channels.find(origin);
++    ASSERT(channelsForOriginIterator != m_channels.end());
++    if (channelsForOriginIterator == m_channels.end())
++        return;
++    auto channelsForNameIterator = channelsForOriginIterator->value.find(name);
++    ASSERT(channelsForNameIterator != channelsForOriginIterator->value.end());
++    ASSERT(channelsForNameIterator->value.contains(identifier));
++    channelsForNameIterator->value.removeFirst(identifier);
++}
++
++void WebBroadcastChannelRegistry::postMessage(const WebCore::SecurityOriginData& origin, const String& name, WebCore::BroadcastChannelIdentifier source, Ref<WebCore::SerializedScriptValue>&& message)
++{
++    ASSERT(isMainThread());
++    auto channelsForOriginIterator = m_channels.find(origin);
++    ASSERT(channelsForOriginIterator != m_channels.end());
++    if (channelsForOriginIterator == m_channels.end())
++        return;
++
++    auto channelsForNameIterator = channelsForOriginIterator->value.find(name);
++    ASSERT(channelsForNameIterator != channelsForOriginIterator->value.end());
++    for (auto& channelIdentifier : channelsForNameIterator->value) {
++        if (channelIdentifier == source)
++            continue;
++        WebCore::BroadcastChannel::dispatchMessageTo(channelIdentifier, message.copyRef());
++    }
++}
+diff --git a/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.h b/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.h
+new file mode 100644
+index 0000000000000..f5c7cf5518b8a
+--- /dev/null
++++ b/Source/WebKitLegacy/WebCoreSupport/WebBroadcastChannelRegistry.h
+@@ -0,0 +1,47 @@
++/*
++ * Copyright (C) 2021 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include <WebCore/BroadcastChannelRegistry.h>
++#include <WebCore/SecurityOriginData.h>
++#include <wtf/Forward.h>
++#include <wtf/WeakPtr.h>
++
++#pragma once
++
++class WebBroadcastChannelRegistry : public WebCore::BroadcastChannelRegistry, public CanMakeWeakPtr<WebBroadcastChannelRegistry> {
++public:
++    static Ref<WebBroadcastChannelRegistry> getOrCreate(bool privateSession);
++
++    void registerChannel(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier) final;
++    void unregisterChannel(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier) final;
++    void postMessage(const WebCore::SecurityOriginData&, const String& name, WebCore::BroadcastChannelIdentifier source, Ref<WebCore::SerializedScriptValue>&&) final;
++
++private:
++    WebBroadcastChannelRegistry() = default;
++
++    // FIXME: BroadcastChannel needs partitioning (https://github.com/whatwg/html/issues/5803).
++    using NameToChannelIdentifiersMap = HashMap<String, Vector<WebCore::BroadcastChannelIdentifier>>;
++    HashMap<WebCore::SecurityOriginData, NameToChannelIdentifiersMap> m_channels;
++};
+diff --git a/Source/WebKitLegacy/WebKitLegacy.xcodeproj/project.pbxproj b/Source/WebKitLegacy/WebKitLegacy.xcodeproj/project.pbxproj
+index 0517e46591a02..1db04bbfbb353 100644
+--- a/Source/WebKitLegacy/WebKitLegacy.xcodeproj/project.pbxproj
++++ b/Source/WebKitLegacy/WebKitLegacy.xcodeproj/project.pbxproj
+@@ -137,6 +137,7 @@
+ 		3AE15D5012DBDED4009323C8 /* WebStorageManagerInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 3AE15D4F12DBDED4009323C8 /* WebStorageManagerInternal.h */; };
+ 		44BB8B141241A022001E3A22 /* WebArchiveInternal.h in Headers */ = {isa = PBXBuildFile; fileRef = 44BB8B131241A022001E3A22 /* WebArchiveInternal.h */; };
+ 		44DDD0822540F97F00836F81 /* TestingFunctions.h in Headers */ = {isa = PBXBuildFile; fileRef = 44DDD0812540F8C800836F81 /* TestingFunctions.h */; };
++		460135E5269FAD31007A8A95 /* WebBroadcastChannelRegistry.h in Headers */ = {isa = PBXBuildFile; fileRef = 460135E3269FAD31007A8A95 /* WebBroadcastChannelRegistry.h */; };
+ 		4618DFF81DEF760A0033C3AA /* WebValidationMessageClient.h in Headers */ = {isa = PBXBuildFile; fileRef = 4618DFF61DEF760A0033C3AA /* WebValidationMessageClient.h */; };
+ 		4618DFF91DEF760A0033C3AA /* WebValidationMessageClient.mm in Sources */ = {isa = PBXBuildFile; fileRef = 4618DFF71DEF760A0033C3AA /* WebValidationMessageClient.mm */; };
+ 		4BF99F900AE050BC00815C2B /* WebEditorClient.h in Headers */ = {isa = PBXBuildFile; fileRef = 4BF99F8E0AE050BC00815C2B /* WebEditorClient.h */; settings = {ATTRIBUTES = (); }; };
+@@ -877,6 +878,8 @@
+ 		3AE15D4F12DBDED4009323C8 /* WebStorageManagerInternal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebStorageManagerInternal.h; sourceTree = "<group>"; };
+ 		44BB8B131241A022001E3A22 /* WebArchiveInternal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebArchiveInternal.h; sourceTree = "<group>"; };
+ 		44DDD0812540F8C800836F81 /* TestingFunctions.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TestingFunctions.h; path = mac/TestingFunctions.h; sourceTree = "<group>"; };
++		460135E2269FAD31007A8A95 /* WebBroadcastChannelRegistry.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = WebBroadcastChannelRegistry.cpp; path = WebCoreSupport/WebBroadcastChannelRegistry.cpp; sourceTree = SOURCE_ROOT; };
++		460135E3269FAD31007A8A95 /* WebBroadcastChannelRegistry.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = WebBroadcastChannelRegistry.h; path = WebCoreSupport/WebBroadcastChannelRegistry.h; sourceTree = SOURCE_ROOT; };
+ 		4618DFF61DEF760A0033C3AA /* WebValidationMessageClient.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WebValidationMessageClient.h; sourceTree = "<group>"; };
+ 		4618DFF71DEF760A0033C3AA /* WebValidationMessageClient.mm */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.objcpp; path = WebValidationMessageClient.mm; sourceTree = "<group>"; };
+ 		4BF99F8E0AE050BC00815C2B /* WebEditorClient.h */ = {isa = PBXFileReference; fileEncoding = 30; lastKnownFileType = sourcecode.c.h; path = WebEditorClient.h; sourceTree = "<group>"; };
+@@ -2649,6 +2652,8 @@
+ 				1A86CCD31AD48A620074BA89 /* WebApplicationCacheInternal.h */,
+ 				A5DEFC1111D5344B00885273 /* WebApplicationCacheQuotaManager.h */,
+ 				A5DEFC1211D5344B00885273 /* WebApplicationCacheQuotaManager.mm */,
++				460135E2269FAD31007A8A95 /* WebBroadcastChannelRegistry.cpp */,
++				460135E3269FAD31007A8A95 /* WebBroadcastChannelRegistry.h */,
+ 				51CBFCAC0D10E6C5002DBF51 /* WebCachedFramePlatformData.h */,
+ 				14D8252D0AF955090004F057 /* WebChromeClient.h */,
+ 				14D8252E0AF955090004F057 /* WebChromeClient.mm */,
+@@ -2998,6 +3003,7 @@
+ 				22F219CC08D236730030E078 /* WebBackForwardListPrivate.h in Headers */,
+ 				1A4DF5E40EC8D104006BD4B4 /* WebBaseNetscapePluginView.h in Headers */,
+ 				9398102E0824BF01008DF038 /* WebBasePluginPackage.h in Headers */,
++				460135E5269FAD31007A8A95 /* WebBroadcastChannelRegistry.h in Headers */,
+ 				5241ADF50B1BC48A004012BD /* WebCache.h in Headers */,
+ 				51CBFCAD0D10E6C5002DBF51 /* WebCachedFramePlatformData.h in Headers */,
+ 				A10C1D631820300E0036883A /* WebCaretChangeListener.h in Headers */,
+diff --git a/Source/WebKitLegacy/mac/WebView/WebView.mm b/Source/WebKitLegacy/mac/WebView/WebView.mm
+index 8a4ec8910ca2f..0608da5197ddf 100644
+--- a/Source/WebKitLegacy/mac/WebView/WebView.mm
++++ b/Source/WebKitLegacy/mac/WebView/WebView.mm
+@@ -44,6 +44,7 @@
+ #import "WebArchive.h"
+ #import "WebBackForwardListInternal.h"
+ #import "WebBaseNetscapePluginView.h"
++#import "WebBroadcastChannelRegistry.h"
+ #import "WebCache.h"
+ #import "WebChromeClient.h"
+ #import "WebDOMOperationsPrivate.h"
+@@ -133,6 +134,7 @@
+ #import <WebCore/ApplicationCacheStorage.h>
+ #import <WebCore/BackForwardCache.h>
+ #import <WebCore/BackForwardController.h>
++#import <WebCore/BroadcastChannelRegistry.h>
+ #import <WebCore/CacheStorageProvider.h>
+ #import <WebCore/Chrome.h>
+ #import <WebCore/ColorMac.h>
+@@ -1535,7 +1537,8 @@ - (void)_commonInitializationWithFrameName:(NSString *)frameName groupName:(NSSt
+         makeUniqueRef<WebProgressTrackerClient>(self),
+         makeUniqueRef<WebFrameLoaderClient>(),
+         makeUniqueRef<WebCore::DummySpeechRecognitionProvider>(),
+-        makeUniqueRef<WebCore::MediaRecorderProvider>()
++        makeUniqueRef<WebCore::MediaRecorderProvider>(),
++        WebBroadcastChannelRegistry::getOrCreate([[self preferences] privateBrowsingEnabled])
+     );
+ #if !PLATFORM(IOS_FAMILY)
+     pageConfiguration.chromeClient = new WebChromeClient(self);
+@@ -1812,7 +1815,8 @@ - (id)initSimpleHTMLDocumentWithStyle:(NSString *)style frame:(CGRect)frame pref
+         makeUniqueRef<WebProgressTrackerClient>(self),
+         makeUniqueRef<WebFrameLoaderClient>(),
+         makeUniqueRef<WebCore::DummySpeechRecognitionProvider>(),
+-        makeUniqueRef<WebCore::MediaRecorderProvider>()
++        makeUniqueRef<WebCore::MediaRecorderProvider>(),
++        WebBroadcastChannelRegistry::getOrCreate([[self preferences] privateBrowsingEnabled])
+     );
+     pageConfiguration.chromeClient = new WebChromeClientIOS(self);
+ #if ENABLE(DRAG_SUPPORT)
+@@ -2937,6 +2941,7 @@ - (void)_preferencesChanged:(WebPreferences *)preferences
+     DatabaseManager::singleton().setIsAvailable([preferences databasesEnabled]);
+     settings.setLocalStorageDatabasePath([preferences _localStorageDatabasePath]);
+     _private->page->setSessionID([preferences privateBrowsingEnabled] ? PAL::SessionID::legacyPrivateSessionID() : PAL::SessionID::defaultSessionID());
++    _private->page->setBroadcastChannelRegistry(WebBroadcastChannelRegistry::getOrCreate([preferences privateBrowsingEnabled]));
+     _private->group->storageNamespaceProvider().setSessionIDForTesting([preferences privateBrowsingEnabled] ? PAL::SessionID::legacyPrivateSessionID() : PAL::SessionID::defaultSessionID());
+ 
+ #if PLATFORM(MAC)
+diff --git a/Source/WebKitLegacy/win/WebView.cpp b/Source/WebKitLegacy/win/WebView.cpp
+index 6f41359467de3..a06cf85ca485f 100644
+--- a/Source/WebKitLegacy/win/WebView.cpp
++++ b/Source/WebKitLegacy/win/WebView.cpp
+@@ -35,6 +35,7 @@
+ #include "PageStorageSessionProvider.h"
+ #include "WebApplicationCache.h"
+ #include "WebBackForwardList.h"
++#include "WebBroadcastChannelRegistry.h"
+ #include "WebChromeClient.h"
+ #include "WebContextMenuClient.h"
+ #include "WebDatabaseManager.h"
+@@ -3125,7 +3126,8 @@ HRESULT WebView::initWithFrame(RECT frame, _In_ BSTR frameName, _In_ BSTR groupN
+         makeUniqueRef<WebProgressTrackerClient>(),
+         makeUniqueRef<WebFrameLoaderClient>(webFrame),
+         makeUniqueRef<DummySpeechRecognitionProvider>(),
+-        makeUniqueRef<MediaRecorderProvider>()
++        makeUniqueRef<MediaRecorderProvider>(),
++        WebBroadcastChannelRegistry::getOrCreate(false)
+     );
+     configuration.chromeClient = new WebChromeClient(this);
+ #if ENABLE(CONTEXT_MENUS)
+@@ -5315,6 +5317,7 @@ HRESULT WebView::notifyPreferencesChanged(IWebNotification* notification)
+         WebFrameNetworkingContext::destroyPrivateBrowsingSession();
+ #endif
+     m_page->setSessionID(!!enabled ? PAL::SessionID::legacyPrivateSessionID() : PAL::SessionID::defaultSessionID());
++    m_page->setBroadcastChannelRegistry(WebBroadcastChannelRegistry::getOrCreate(!!enabled));
+ 
+     hr = preferences->sansSerifFontFamily(&str);
+     if (FAILED(hr))

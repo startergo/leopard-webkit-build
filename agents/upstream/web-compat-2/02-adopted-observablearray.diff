@@ -1,0 +1,2343 @@
+diff --git a/Source/WebCore/Sources.txt b/Source/WebCore/Sources.txt
+index b4f0391bcf62c..38e1db1df7352 100644
+--- a/Source/WebCore/Sources.txt
++++ b/Source/WebCore/Sources.txt
+@@ -606,6 +606,7 @@ bindings/js/JSNavigatorCustom.cpp
+ bindings/js/JSNodeCustom.cpp
+ bindings/js/JSNodeIteratorCustom.cpp
+ bindings/js/JSNodeListCustom.cpp
++bindings/js/JSObservableArray.cpp
+ bindings/js/JSOffscreenCanvasRenderingContext2DCustom.cpp
+ bindings/js/JSPaintRenderingContext2DCustom.cpp
+ bindings/js/JSPaintWorkletGlobalScopeCustom.cpp
+@@ -628,6 +629,7 @@ bindings/js/JSSVGPathSegCustom.cpp
+ bindings/js/JSSVGViewSpecCustom.cpp
+ bindings/js/JSServiceWorkerClientCustom.cpp
+ bindings/js/JSServiceWorkerGlobalScopeCustom.cpp
++bindings/js/JSShadowRootCustom.cpp
+ bindings/js/JSStaticRangeCustom.cpp
+ bindings/js/JSStyleSheetCustom.cpp
+ bindings/js/JSTextCustom.cpp
+@@ -796,6 +798,7 @@ css/CSSShadowValue.cpp
+ css/CSSStyleDeclaration.cpp
+ css/CSSStyleRule.cpp
+ css/CSSStyleSheet.cpp
++css/CSSStyleSheetObservableArray.cpp
+ css/CSSSubgridValue.cpp
+ css/CSSSupportsRule.cpp
+ css/CSSTimingFunctionValue.cpp
+diff --git a/Source/WebCore/WebCore.xcodeproj/project.pbxproj b/Source/WebCore/WebCore.xcodeproj/project.pbxproj
+index bb96695e5186c..5c33614be95cf 100644
+--- a/Source/WebCore/WebCore.xcodeproj/project.pbxproj
++++ b/Source/WebCore/WebCore.xcodeproj/project.pbxproj
+@@ -1369,6 +1369,8 @@
+ 		46037DD528400F3600D464FC /* WebCoreOpaqueRoot.h in Headers */ = {isa = PBXBuildFile; fileRef = 46037DD428400F3500D464FC /* WebCoreOpaqueRoot.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		460BB52227A9FC3700CB782F /* WorkerFetchResult.h in Headers */ = {isa = PBXBuildFile; fileRef = 460BB52127A9FC2E00CB782F /* WorkerFetchResult.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		460BB6161D0A1BF000221812 /* Base64Utilities.h in Headers */ = {isa = PBXBuildFile; fileRef = 460BB6141D0A1BEC00221812 /* Base64Utilities.h */; settings = {ATTRIBUTES = (Private, ); }; };
++		460C70FD28E662E0005F4D74 /* JSObservableArray.h in Headers */ = {isa = PBXBuildFile; fileRef = 460C70FB28E662D4005F4D74 /* JSObservableArray.h */; };
++		460C710128E6634D005F4D74 /* CSSStyleSheetObservableArray.h in Headers */ = {isa = PBXBuildFile; fileRef = 460C70FE28E6631D005F4D74 /* CSSStyleSheetObservableArray.h */; };
+ 		460C745926DD69BB00427D3E /* WindowOrWorkerGlobalScope.h in Headers */ = {isa = PBXBuildFile; fileRef = 460C745826DD699D00427D3E /* WindowOrWorkerGlobalScope.h */; settings = {ATTRIBUTES = (Private, ); }; };
+ 		460CBF361D4BCD0E0092E88E /* JSDOMWindowProperties.h in Headers */ = {isa = PBXBuildFile; fileRef = 460CBF341D4BCCFE0092E88E /* JSDOMWindowProperties.h */; };
+ 		460E3077222F4F03009A0606 /* DeviceOrientationOrMotionPermissionState.h in Headers */ = {isa = PBXBuildFile; fileRef = 465EDD9F222F4EC300B46E16 /* DeviceOrientationOrMotionPermissionState.h */; settings = {ATTRIBUTES = (Private, ); }; };
+@@ -9450,6 +9452,10 @@
+ 		460BB52127A9FC2E00CB782F /* WorkerFetchResult.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = WorkerFetchResult.h; sourceTree = "<group>"; };
+ 		460BB6131D0A1BEC00221812 /* Base64Utilities.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Base64Utilities.cpp; sourceTree = "<group>"; };
+ 		460BB6141D0A1BEC00221812 /* Base64Utilities.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Base64Utilities.h; sourceTree = "<group>"; };
++		460C70FB28E662D4005F4D74 /* JSObservableArray.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = JSObservableArray.h; sourceTree = "<group>"; };
++		460C70FC28E662D5005F4D74 /* JSObservableArray.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSObservableArray.cpp; sourceTree = "<group>"; };
++		460C70FE28E6631D005F4D74 /* CSSStyleSheetObservableArray.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = CSSStyleSheetObservableArray.h; sourceTree = "<group>"; };
++		460C70FF28E6631E005F4D74 /* CSSStyleSheetObservableArray.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = CSSStyleSheetObservableArray.cpp; sourceTree = "<group>"; };
+ 		460C745626DD699D00427D3E /* WindowOrWorkerGlobalScope.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = WindowOrWorkerGlobalScope.cpp; sourceTree = "<group>"; };
+ 		460C745826DD699D00427D3E /* WindowOrWorkerGlobalScope.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WindowOrWorkerGlobalScope.h; sourceTree = "<group>"; };
+ 		460CBF331D4BCCFE0092E88E /* JSDOMWindowProperties.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = JSDOMWindowProperties.cpp; sourceTree = "<group>"; };
+@@ -9515,6 +9521,7 @@
+ 		466C9F6428DD0DD000D21153 /* NavigatorScreenWakeLock.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NavigatorScreenWakeLock.h; sourceTree = "<group>"; };
+ 		466DC6AB1EDE021D00746224 /* JSDOMRectList.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = JSDOMRectList.cpp; sourceTree = "<group>"; };
+ 		466ED8D21EDE0135005E43F6 /* JSDOMRectList.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = JSDOMRectList.h; sourceTree = "<group>"; };
++		46714D6828E7488A004A2F0D /* JSShadowRootCustom.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = JSShadowRootCustom.cpp; sourceTree = "<group>"; };
+ 		4671E0631D67A57B00C6B497 /* CanvasPath.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = CanvasPath.cpp; sourceTree = "<group>"; };
+ 		4671E0641D67A57B00C6B497 /* CanvasPath.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = CanvasPath.h; sourceTree = "<group>"; };
+ 		4672413A1FA24B140088BD6D /* SWContextManager.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SWContextManager.cpp; sourceTree = "<group>"; };
+@@ -30213,12 +30220,15 @@
+ 				93849C1624BE12E500448D5A /* JSIDBSerializationGlobalObject.cpp */,
+ 				93849C2124BEDD8800448D5A /* JSIDBSerializationGlobalObject.h */,
+ 				E3C9AEC92113147400419B92 /* JSMicrotaskCallback.h */,
++				460C70FC28E662D5005F4D74 /* JSObservableArray.cpp */,
++				460C70FB28E662D4005F4D74 /* JSObservableArray.h */,
+ 				93B70D4F09EB0C7C009D8468 /* JSPluginElementFunctions.cpp */,
+ 				93B70D5009EB0C7C009D8468 /* JSPluginElementFunctions.h */,
+ 				46BCBBC12085008000710638 /* JSRemoteDOMWindowBase.cpp */,
+ 				46BCBBC02085007F00710638 /* JSRemoteDOMWindowBase.h */,
+ 				4683DF3D2767DF98007D00C8 /* JSShadowRealmGlobalScopeBase.cpp */,
+ 				4683DF3E2767DF98007D00C8 /* JSShadowRealmGlobalScopeBase.h */,
++				46714D6828E7488A004A2F0D /* JSShadowRootCustom.cpp */,
+ 				931AE3B81FB80EAE00F5EFB2 /* JSValueInWrappedObject.h */,
+ 				BCBFB53A0DCD29CF0019B3E5 /* JSWindowProxy.cpp */,
+ 				BCBFB53B0DCD29CF0019B3E5 /* JSWindowProxy.h */,
+@@ -32697,6 +32707,8 @@
+ 				A8EA80000A19516E00A8EF5F /* CSSStyleSheet.cpp */,
+ 				A8EA7FFF0A19516E00A8EF5F /* CSSStyleSheet.h */,
+ 				858C39100AA8FF0000B187A4 /* CSSStyleSheet.idl */,
++				460C70FF28E6631E005F4D74 /* CSSStyleSheetObservableArray.cpp */,
++				460C70FE28E6631D005F4D74 /* CSSStyleSheetObservableArray.h */,
+ 				D026DB0B27AB71AF0081B143 /* CSSSubgridValue.cpp */,
+ 				D026DB0827AB719D0081B143 /* CSSSubgridValue.h */,
+ 				FD677734195CAB200072E0D3 /* CSSSupportsRule.cpp */,
+@@ -35106,6 +35118,7 @@
+ 				4B438650219CD56100F8D3C5 /* CSSStyleImageValue.h in Headers */,
+ 				A80E6D0C0A1989CA007FB8C5 /* CSSStyleRule.h in Headers */,
+ 				A8EA80070A19516E00A8EF5F /* CSSStyleSheet.h in Headers */,
++				460C710128E6634D005F4D74 /* CSSStyleSheetObservableArray.h in Headers */,
+ 				4BAFD0D62192146B00C0AB64 /* CSSStyleValue.h in Headers */,
+ 				D026DB0A27AB719E0081B143 /* CSSSubgridValue.h in Headers */,
+ 				94DE5C921D83011D00164F2A /* CSSSupportsParser.h in Headers */,
+@@ -36618,6 +36631,7 @@
+ 				510E2F35276BF68500809333 /* JSNotificationOptions.h in Headers */,
+ 				7CC2DE011EC95A440027B774 /* JSNotificationPermission.h in Headers */,
+ 				31EC1E2914FF60EE00C94662 /* JSNotificationPermissionCallback.h in Headers */,
++				460C70FD28E662E0005F4D74 /* JSObservableArray.h in Headers */,
+ 				7E46F6FB1627A2CA00062223 /* JSOESElementIndexUint.h in Headers */,
+ 				9001788112E0370700648462 /* JSOESStandardDerivatives.h in Headers */,
+ 				6EBF0E7712A9868800DB1709 /* JSOESTextureFloat.h in Headers */,
+diff --git a/Source/WebCore/bindings/js/JSDocumentCustom.cpp b/Source/WebCore/bindings/js/JSDocumentCustom.cpp
+index 151f750ba5999..5b53f34f22abd 100644
+--- a/Source/WebCore/bindings/js/JSDocumentCustom.cpp
++++ b/Source/WebCore/bindings/js/JSDocumentCustom.cpp
+@@ -22,6 +22,8 @@
+ 
+ #include "Frame.h"
+ #include "FrameDestructionObserverInlines.h"
++#include "JSCSSStyleSheet.h"
++#include "JSDOMConvert.h"
+ #include "JSDOMWindowCustom.h"
+ #include "JSHTMLDocument.h"
+ #include "JSXMLDocument.h"
+@@ -93,6 +95,22 @@ JSValue toJS(JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* globalObjec
+     return toJSNewlyCreated(lexicalGlobalObject, globalObject, Ref<Document>(document));
+ }
+ 
++void setAdoptedStyleSheetsOnTreeScope(TreeScope& treeScope, JSC::JSGlobalObject& lexicalGlobalObject, JSC::JSValue value)
++{
++    auto& vm = JSC::getVM(&lexicalGlobalObject);
++    auto throwScope = DECLARE_THROW_SCOPE(vm);
++    auto nativeValue = convert<IDLFrozenArray<IDLInterface<CSSStyleSheet>>>(lexicalGlobalObject, value);
++    RETURN_IF_EXCEPTION(throwScope, void());
++    invokeFunctorPropagatingExceptionIfNecessary(lexicalGlobalObject, throwScope, [&] {
++        return treeScope.setAdoptedStyleSheets(WTFMove(nativeValue));
++    });
++}
++
++void JSDocument::setAdoptedStyleSheets(JSC::JSGlobalObject& lexicalGlobalObject, JSC::JSValue value)
++{
++    setAdoptedStyleSheetsOnTreeScope(wrapped(), lexicalGlobalObject, value);
++}
++
+ template<typename Visitor>
+ void JSDocument::visitAdditionalChildren(Visitor& visitor)
+ {
+diff --git a/Source/WebCore/bindings/js/JSDocumentCustom.h b/Source/WebCore/bindings/js/JSDocumentCustom.h
+index 5d72c5fa84ea3..95146c7adbc23 100644
+--- a/Source/WebCore/bindings/js/JSDocumentCustom.h
++++ b/Source/WebCore/bindings/js/JSDocumentCustom.h
+@@ -47,7 +47,10 @@ struct InheritsTraits<WebCore::JSDocument> {
+ 
+ namespace WebCore {
+ 
++class TreeScope;
++
+ JSC::JSObject* cachedDocumentWrapper(JSC::JSGlobalObject&, JSDOMGlobalObject&, Document&);
+ void reportMemoryForDocumentIfFrameless(JSC::JSGlobalObject&, Document&);
++void setAdoptedStyleSheetsOnTreeScope(TreeScope&, JSC::JSGlobalObject&, JSC::JSValue);
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/bindings/js/JSObservableArray.cpp b/Source/WebCore/bindings/js/JSObservableArray.cpp
+new file mode 100644
+index 0000000000000..aaafded93116c
+--- /dev/null
++++ b/Source/WebCore/bindings/js/JSObservableArray.cpp
+@@ -0,0 +1,163 @@
++/*
++ * Copyright (C) 2022 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "JSObservableArray.h"
++
++#include "JSDOMBinding.h"
++#include "WebCoreJSClientData.h"
++#include <JavaScriptCore/ArrayPrototype.h>
++#include <JavaScriptCore/Error.h>
++#include <JavaScriptCore/JSGlobalObjectInlines.h>
++#include <JavaScriptCore/PropertyNameArray.h>
++
++using namespace WebCore;
++
++namespace JSC {
++
++const ClassInfo JSObservableArray::s_info = { "JSObservableArray"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSObservableArray) };
++
++static JSC_DECLARE_CUSTOM_GETTER(arrayLengthGetter);
++
++JSObservableArray::JSObservableArray(VM& vm, Structure* structure)
++    : JSArray(vm, structure, nullptr)
++{
++}
++
++void JSObservableArray::finishCreation(VM& vm, Ref<ObservableArray>&& array)
++{
++    Base::finishCreation(vm);
++    ASSERT(inherits(info()));
++    m_array = WTFMove(array);
++}
++
++JSObservableArray::~JSObservableArray() = default;
++
++void JSObservableArray::destroy(JSCell* cell)
++{
++    static_cast<JSObservableArray*>(cell)->JSObservableArray::~JSObservableArray();
++}
++
++JSC_DEFINE_CUSTOM_GETTER(arrayLengthGetter, (JSGlobalObject* lexicalGlobalObject, EncodedJSValue thisValue, PropertyName))
++{
++    VM& vm = lexicalGlobalObject->vm();
++    auto scope = DECLARE_THROW_SCOPE(vm);
++
++    JSObservableArray* thisObject = jsDynamicCast<JSObservableArray*>(JSValue::decode(thisValue));
++    if (!thisObject)
++        return throwVMTypeError(lexicalGlobalObject, scope);
++    return JSValue::encode(jsNumber(thisObject->length()));
++}
++
++void JSObservableArray::getOwnPropertyNames(JSObject* object, JSGlobalObject* lexicalGlobalObject, PropertyNameArray& propertyNames, DontEnumPropertiesMode mode)
++{
++    VM& vm = lexicalGlobalObject->vm();
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(object);
++    unsigned length = thisObject->length();
++    for (unsigned i = 0; i < length; ++i)
++        propertyNames.add(Identifier::from(vm, i));
++
++    if (mode == DontEnumPropertiesMode::Include)
++        propertyNames.add(vm.propertyNames->length);
++
++    thisObject->getOwnNonIndexPropertyNames(lexicalGlobalObject, propertyNames, mode);
++}
++
++bool JSObservableArray::getOwnPropertySlot(JSObject* object, JSGlobalObject* lexicalGlobalObject, PropertyName propertyName, PropertySlot& slot)
++{
++    VM& vm = lexicalGlobalObject->vm();
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(object);
++    if (propertyName == vm.propertyNames->length) {
++        slot.setCacheableCustom(thisObject, PropertyAttribute::DontDelete | PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum, arrayLengthGetter);
++        return true;
++    }
++
++    std::optional<uint32_t> index = parseIndex(propertyName);
++    if (index && index.value() < thisObject->length()) {
++        slot.setValue(thisObject, static_cast<unsigned>(PropertyAttribute::DontDelete),
++            thisObject->getConcreteArray().valueAt(lexicalGlobalObject, index.value()));
++        return true;
++    }
++
++    return JSObject::getOwnPropertySlot(thisObject, lexicalGlobalObject, propertyName, slot);
++}
++
++bool JSObservableArray::getOwnPropertySlotByIndex(JSObject* object, JSGlobalObject* lexicalGlobalObject, unsigned index, PropertySlot& slot)
++{
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(object);
++    if (index < thisObject->length()) {
++        slot.setValue(thisObject, static_cast<unsigned>(PropertyAttribute::DontDelete),
++            thisObject->getConcreteArray().valueAt(lexicalGlobalObject, index));
++        return true;
++    }
++
++    return JSObject::getOwnPropertySlotByIndex(thisObject, lexicalGlobalObject, index, slot);
++}
++
++bool JSObservableArray::put(JSCell* cell, JSGlobalObject* lexicalGlobalObject, PropertyName propertyName, JSValue value, PutPropertySlot& slot)
++{
++    VM& vm = lexicalGlobalObject->vm();
++    auto scope = DECLARE_THROW_SCOPE(vm);
++
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(cell);
++    if (propertyName == vm.propertyNames->length)
++        return false;
++
++    if (std::optional<uint32_t> index = parseIndex(propertyName))
++        return thisObject->getConcreteArray().setValueAt(lexicalGlobalObject, index.value(), value);
++
++    RELEASE_AND_RETURN(scope, JSObject::put(thisObject, lexicalGlobalObject, propertyName, value, slot));
++}
++
++bool JSObservableArray::putByIndex(JSCell* cell, JSGlobalObject* lexicalGlobalObject, unsigned index, JSValue value, bool)
++{
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(cell);
++    return thisObject->getConcreteArray().setValueAt(lexicalGlobalObject, index, value);
++}
++
++bool JSObservableArray::deleteProperty(JSCell* cell, JSGlobalObject* lexicalGlobalObject, PropertyName propertyName, DeletePropertySlot& slot)
++{
++    VM& vm = lexicalGlobalObject->vm();
++    auto scope = DECLARE_THROW_SCOPE(vm);
++
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(cell);
++    if (std::optional<uint32_t> index = parseIndex(propertyName))
++        return thisObject->getConcreteArray().deleteValueAt(lexicalGlobalObject, index.value());
++
++    RELEASE_AND_RETURN(scope, JSObject::deleteProperty(thisObject, lexicalGlobalObject, propertyName, slot));
++}
++
++bool JSObservableArray::deletePropertyByIndex(JSCell* cell, JSGlobalObject* lexicalGlobalObject, unsigned index)
++{
++    JSObservableArray* thisObject = jsCast<JSObservableArray*>(cell);
++    return thisObject->getConcreteArray().deleteValueAt(lexicalGlobalObject, index);
++}
++
++JSC::GCClient::IsoSubspace* JSObservableArray::subspaceForImpl(JSC::VM& vm)
++{
++    return &static_cast<JSVMClientData*>(vm.clientData)->observableArraySpace();
++}
++
++} // namespace JSC
+diff --git a/Source/WebCore/bindings/js/JSObservableArray.h b/Source/WebCore/bindings/js/JSObservableArray.h
+new file mode 100644
+index 0000000000000..2fdb4a708c228
+--- /dev/null
++++ b/Source/WebCore/bindings/js/JSObservableArray.h
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2022 Apple Inc.  All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "JSDOMBinding.h"
++#include <JavaScriptCore/ArrayPrototype.h>
++
++namespace JSC {
++
++class ObservableArray : public RefCounted<ObservableArray> {
++public:
++    virtual ~ObservableArray() { }
++
++    virtual bool setValueAt(JSGlobalObject*, unsigned index, JSValue) = 0;
++    virtual bool deleteValueAt(JSGlobalObject*, unsigned index) = 0;
++    virtual JSValue valueAt(JSGlobalObject*, unsigned index) const = 0;
++    virtual unsigned length() const = 0;
++};
++
++class JSObservableArray final : public JSArray {
++public:
++    using Base = JSArray;
++    static constexpr unsigned StructureFlags = Base::StructureFlags | OverridesGetOwnPropertySlot | OverridesGetOwnPropertyNames | OverridesPut | InterceptsGetOwnPropertySlotByIndexEvenWhenLengthIsNotZero;
++    static constexpr bool needsDestruction = true;
++
++    template<typename CellType, JSC::SubspaceAccess>
++    static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
++    {
++        return subspaceForImpl(vm);
++    }
++
++    static JSObservableArray* create(JSGlobalObject* lexicalGlobalObject, Ref<ObservableArray>&& array)
++    {
++        VM& vm = lexicalGlobalObject->vm();
++        // FIXME: deprecatedGetDOMStructure uses the prototype off of the wrong global object
++        // We need to pass in the right global object for "array".
++        Structure* domStructure = WebCore::deprecatedGetDOMStructure<JSObservableArray>(lexicalGlobalObject);
++        JSObservableArray* observableArray = new (NotNull, allocateCell<JSObservableArray>(vm)) JSObservableArray(vm, domStructure);
++        observableArray->finishCreation(vm, WTFMove(array));
++        return observableArray;
++    }
++
++    ~JSObservableArray();
++    static void destroy(JSCell*);
++
++    static void getOwnPropertyNames(JSObject*, JSGlobalObject*, PropertyNameArray&, DontEnumPropertiesMode);
++    static bool getOwnPropertySlot(JSObject*, JSGlobalObject*, PropertyName, PropertySlot&);
++    static bool getOwnPropertySlotByIndex(JSObject*, JSGlobalObject*, unsigned, PropertySlot&);
++    static bool put(JSCell*, JSGlobalObject*, PropertyName, JSValue, PutPropertySlot&);
++    static bool putByIndex(JSCell*, JSGlobalObject*, unsigned propertyName, JSValue, bool shouldThrow);
++
++    static bool deleteProperty(JSCell*, JSGlobalObject*, PropertyName, DeletePropertySlot&);
++    static bool deletePropertyByIndex(JSCell*, JSGlobalObject*, unsigned propertyName);
++
++    unsigned length() const { return m_array->length(); }
++
++    ObservableArray& getConcreteArray() const { return *m_array; }
++
++    DECLARE_INFO;
++
++    static ArrayPrototype* createPrototype(VM&, JSGlobalObject& globalObject)
++    {
++        return globalObject.arrayPrototype();
++    }
++
++    static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
++    {
++        return Structure::create(vm, globalObject, prototype, TypeInfo(DerivedArrayType, StructureFlags), info(), ArrayClass);
++    }
++
++private:
++    JSObservableArray(VM&, Structure*);
++    void finishCreation(VM&, Ref<ObservableArray>&&);
++
++    static JSC::GCClient::IsoSubspace* subspaceForImpl(JSC::VM&);
++
++    RefPtr<ObservableArray> m_array;
++};
++
++} // namespace JSC
+diff --git a/Source/WebCore/bindings/js/JSShadowRootCustom.cpp b/Source/WebCore/bindings/js/JSShadowRootCustom.cpp
+new file mode 100644
+index 0000000000000..69f8903055098
+--- /dev/null
++++ b/Source/WebCore/bindings/js/JSShadowRootCustom.cpp
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (C) 2022 Apple Inc. All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. AND ITS CONTRIBUTORS ``AS IS''
++ * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO,
++ * THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL APPLE INC. OR ITS CONTRIBUTORS
++ * BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
++ * CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
++ * SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
++ * INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
++ * CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
++ * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
++ * THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "JSShadowRoot.h"
++
++#include "JSDocumentCustom.h"
++
++namespace WebCore {
++
++void JSShadowRoot::setAdoptedStyleSheets(JSC::JSGlobalObject& lexicalGlobalObject, JSC::JSValue value)
++{
++    setAdoptedStyleSheetsOnTreeScope(wrapped(), lexicalGlobalObject, value);
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/bindings/js/WebCoreJSClientData.cpp b/Source/WebCore/bindings/js/WebCoreJSClientData.cpp
+index 5acc819908a12..08c28c688469e 100644
+--- a/Source/WebCore/bindings/js/WebCoreJSClientData.cpp
++++ b/Source/WebCore/bindings/js/WebCoreJSClientData.cpp
+@@ -37,6 +37,7 @@
+ #include "JSDOMWindowProperties.h"
+ #include "JSDedicatedWorkerGlobalScope.h"
+ #include "JSIDBSerializationGlobalObject.h"
++#include "JSObservableArray.h"
+ #include "JSPaintWorkletGlobalScope.h"
+ #include "JSRemoteDOMWindow.h"
+ #include "JSServiceWorkerGlobalScope.h"
+@@ -63,6 +64,7 @@ using namespace JSC;
+ 
+ JSHeapData::JSHeapData(Heap& heap)
+     : m_runtimeArrayHeapCellType(JSC::IsoHeapCellType::Args<RuntimeArray>())
++    , m_observableArrayHeapCellType(JSC::IsoHeapCellType::Args<JSObservableArray>())
+     , m_runtimeObjectHeapCellType(JSC::IsoHeapCellType::Args<JSC::Bindings::RuntimeObject>())
+     , m_windowProxyHeapCellType(JSC::IsoHeapCellType::Args<JSWindowProxy>())
+     , m_heapCellTypeForJSDOMWindow(JSC::IsoHeapCellType::Args<JSDOMWindow>())
+@@ -87,6 +89,7 @@ JSHeapData::JSHeapData(Heap& heap)
+     , m_domNamespaceObjectSpace ISO_SUBSPACE_INIT(heap, heap.cellHeapCellType, JSDOMObject)
+     , m_domWindowPropertiesSpace ISO_SUBSPACE_INIT(heap, heap.cellHeapCellType, JSDOMWindowProperties)
+     , m_runtimeArraySpace ISO_SUBSPACE_INIT(heap, m_runtimeArrayHeapCellType, RuntimeArray)
++    , m_observableArraySpace ISO_SUBSPACE_INIT(heap, m_observableArrayHeapCellType, JSObservableArray)
+     , m_runtimeMethodSpace ISO_SUBSPACE_INIT(heap, heap.cellHeapCellType, RuntimeMethod) // Hash:0xf70c4a85
+     , m_runtimeObjectSpace ISO_SUBSPACE_INIT(heap, m_runtimeObjectHeapCellType, JSC::Bindings::RuntimeObject)
+     , m_windowProxySpace ISO_SUBSPACE_INIT(heap, m_windowProxyHeapCellType, JSWindowProxy)
+@@ -119,6 +122,7 @@ JSVMClientData::JSVMClientData(VM& vm)
+     , CLIENT_ISO_SUBSPACE_INIT(m_domNamespaceObjectSpace)
+     , CLIENT_ISO_SUBSPACE_INIT(m_domWindowPropertiesSpace)
+     , CLIENT_ISO_SUBSPACE_INIT(m_runtimeArraySpace)
++    , CLIENT_ISO_SUBSPACE_INIT(m_observableArraySpace)
+     , CLIENT_ISO_SUBSPACE_INIT(m_runtimeMethodSpace)
+     , CLIENT_ISO_SUBSPACE_INIT(m_runtimeObjectSpace)
+     , CLIENT_ISO_SUBSPACE_INIT(m_windowProxySpace)
+diff --git a/Source/WebCore/bindings/js/WebCoreJSClientData.h b/Source/WebCore/bindings/js/WebCoreJSClientData.h
+index 314800bcef7a7..b917494c1745c 100644
+--- a/Source/WebCore/bindings/js/WebCoreJSClientData.h
++++ b/Source/WebCore/bindings/js/WebCoreJSClientData.h
+@@ -59,6 +59,7 @@ class JSHeapData {
+     Lock m_lock;
+ 
+     JSC::IsoHeapCellType m_runtimeArrayHeapCellType;
++    JSC::IsoHeapCellType m_observableArrayHeapCellType;
+     JSC::IsoHeapCellType m_runtimeObjectHeapCellType;
+     JSC::IsoHeapCellType m_windowProxyHeapCellType;
+ public:
+@@ -86,6 +87,7 @@ class JSHeapData {
+     JSC::IsoSubspace m_domNamespaceObjectSpace;
+     JSC::IsoSubspace m_domWindowPropertiesSpace;
+     JSC::IsoSubspace m_runtimeArraySpace;
++    JSC::IsoSubspace m_observableArraySpace;
+     JSC::IsoSubspace m_runtimeMethodSpace;
+     JSC::IsoSubspace m_runtimeObjectSpace;
+     JSC::IsoSubspace m_windowProxySpace;
+@@ -135,6 +137,7 @@ class JSVMClientData : public JSC::VM::ClientData {
+     JSC::GCClient::IsoSubspace& domNamespaceObjectSpace() { return m_domNamespaceObjectSpace; }
+     JSC::GCClient::IsoSubspace& domWindowPropertiesSpace() { return m_domWindowPropertiesSpace; }
+     JSC::GCClient::IsoSubspace& runtimeArraySpace() { return m_runtimeArraySpace; }
++    JSC::GCClient::IsoSubspace& observableArraySpace() { return m_observableArraySpace; }
+     JSC::GCClient::IsoSubspace& runtimeMethodSpace() { return m_runtimeMethodSpace; }
+     JSC::GCClient::IsoSubspace& runtimeObjectSpace() { return m_runtimeObjectSpace; }
+     JSC::GCClient::IsoSubspace& windowProxySpace() { return m_windowProxySpace; }
+@@ -155,6 +158,7 @@ class JSVMClientData : public JSC::VM::ClientData {
+     JSC::GCClient::IsoSubspace m_domNamespaceObjectSpace;
+     JSC::GCClient::IsoSubspace m_domWindowPropertiesSpace;
+     JSC::GCClient::IsoSubspace m_runtimeArraySpace;
++    JSC::GCClient::IsoSubspace m_observableArraySpace;
+     JSC::GCClient::IsoSubspace m_runtimeMethodSpace;
+     JSC::GCClient::IsoSubspace m_runtimeObjectSpace;
+     JSC::GCClient::IsoSubspace m_windowProxySpace;
+diff --git a/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm b/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
+index dff2df01e5b88..888ca8e2159db 100644
+--- a/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
++++ b/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
+@@ -5450,6 +5450,7 @@ sub GenerateAttributeSetterBodyDefinition
+     push(@$outputArray, "{\n");
+ 
+     push(@$outputArray, "    auto& vm = JSC::getVM(&lexicalGlobalObject);\n");
++    push(@$outputArray, "    UNUSED_PARAM(vm);\n");
+     push(@$outputArray, "    auto throwScope = DECLARE_THROW_SCOPE(vm);\n") if $needThrowScope;
+ 
+     GenerateCustomElementReactionsStackIfNeeded($outputArray, $attribute, "lexicalGlobalObject");
+@@ -5487,11 +5488,7 @@ sub GenerateAttributeSetterBodyDefinition
+         push(@$outputArray, "    ensureStillAliveHere(value);\n\n");
+         push(@$outputArray, "    return true;\n");
+     } elsif ($isReplaceable) {
+-        if ($needThrowScope) {
+-            push(@$outputArray, "    throwScope.release();\n");
+-        } else {
+-            push(@$outputArray, "    UNUSED_PARAM(vm);\n");
+-        }
++        push(@$outputArray, "    throwScope.release();\n") if $needThrowScope;
+         push(@$outputArray, "    bool shouldThrow = true;\n");
+         push(@$outputArray, "    thisObject.createDataProperty(&lexicalGlobalObject, propertyName, value, shouldThrow);\n");
+         push(@$outputArray, "    return true;\n");
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactions.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactions.cpp
+index 0bcffc63173e7..c15118955e2b6 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactions.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactions.cpp
+@@ -215,6 +215,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_attributeWithCEReactions, (JSGlobalOb
+ static inline bool setJSTestCEReactions_attributeWithCEReactionsSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionStack customElementReactionStack(lexicalGlobalObject);
+     auto& impl = thisObject.wrapped();
+@@ -247,6 +248,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_reflectAttributeWithCEReactions, (JSG
+ static inline bool setJSTestCEReactions_reflectAttributeWithCEReactionsSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionStack customElementReactionStack(lexicalGlobalObject);
+     auto& impl = thisObject.wrapped();
+@@ -279,6 +281,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_stringifierAttribute, (JSGlobalObject
+ static inline bool setJSTestCEReactions_stringifierAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto id = Identifier::fromString(vm, "stringifierAttribute"_s);
+     auto valueToForwardTo = thisObject.get(&lexicalGlobalObject, id);
+@@ -315,6 +318,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_attributeWithCEReactionsNotNeeded, (J
+ static inline bool setJSTestCEReactions_attributeWithCEReactionsNotNeededSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionDisallowedScope customElementReactionDisallowedScope;
+     auto& impl = thisObject.wrapped();
+@@ -347,6 +351,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_reflectAttributeWithCEReactionsNotNee
+ static inline bool setJSTestCEReactions_reflectAttributeWithCEReactionsNotNeededSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionDisallowedScope customElementReactionDisallowedScope;
+     auto& impl = thisObject.wrapped();
+@@ -379,6 +384,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactions_stringifierAttributeNotNeeded, (JSGlo
+ static inline bool setJSTestCEReactions_stringifierAttributeNotNeededSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactions& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto id = Identifier::fromString(vm, "stringifierAttributeNotNeeded"_s);
+     auto valueToForwardTo = thisObject.get(&lexicalGlobalObject, id);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactionsStringifier.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactionsStringifier.cpp
+index 97407fc7e7e5a..031edcc6fb657 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactionsStringifier.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestCEReactionsStringifier.cpp
+@@ -194,6 +194,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactionsStringifier_value, (JSGlobalObject* le
+ static inline bool setJSTestCEReactionsStringifier_valueSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactionsStringifier& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionStack customElementReactionStack(lexicalGlobalObject);
+     auto& impl = thisObject.wrapped();
+@@ -226,6 +227,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCEReactionsStringifier_valueWithoutReactions, (JS
+ static inline bool setJSTestCEReactionsStringifier_valueWithoutReactionsSetter(JSGlobalObject& lexicalGlobalObject, JSTestCEReactionsStringifier& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionDisallowedScope customElementReactionDisallowedScope;
+     auto& impl = thisObject.wrapped();
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestCallTracer.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestCallTracer.cpp
+index 15a1a9ae20831..0dc5565628bfd 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestCallTracer.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestCallTracer.cpp
+@@ -238,6 +238,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCallTracer_testAttributeInterface, (JSGlobalObjec
+ static inline bool setJSTestCallTracer_testAttributeInterfaceSetter(JSGlobalObject& lexicalGlobalObject, JSTestCallTracer& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLBoolean>(lexicalGlobalObject, value);
+@@ -273,6 +274,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCallTracer_testAttributeSpecified, (JSGlobalObjec
+ static inline bool setJSTestCallTracer_testAttributeSpecifiedSetter(JSGlobalObject& lexicalGlobalObject, JSTestCallTracer& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLBoolean>(lexicalGlobalObject, value);
+@@ -308,6 +310,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestCallTracer_testAttributeWithVariant, (JSGlobalObj
+ static inline bool setJSTestCallTracer_testAttributeWithVariantSetter(JSGlobalObject& lexicalGlobalObject, JSTestCallTracer& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnion<IDLBoolean, IDLFloat, IDLDOMString>>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestConditionalIncludes.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestConditionalIncludes.cpp
+index 3ce49f1106ce5..7927b172cfc08 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestConditionalIncludes.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestConditionalIncludes.cpp
+@@ -546,6 +546,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionalIncludes_mixinAttribute, (JSGlobalObje
+ static inline bool setJSTestConditionalIncludes_mixinAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionalIncludes& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -581,6 +582,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionalIncludes_mixinCustomAttribute, (JSGlob
+ static inline bool setJSTestConditionalIncludes_mixinCustomAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionalIncludes& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setMixinCustomAttribute(lexicalGlobalObject, value);
+     return true;
+ }
+@@ -612,6 +614,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionalIncludes_mixinNodeAttribute, (JSGlobal
+ static inline bool setJSTestConditionalIncludes_mixinNodeAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionalIncludes& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionalIncludes", "mixinNodeAttribute", "Node"); });
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestConditionallyReadWrite.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestConditionallyReadWrite.cpp
+index 0def9cbd67574..438ab523652d4 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestConditionallyReadWrite.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestConditionallyReadWrite.cpp
+@@ -299,6 +299,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_conditionallyReadWriteAttr
+ static inline bool setJSTestConditionallyReadWrite_conditionallyReadWriteAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "conditionallyReadWriteAttribute", "Node"); });
+@@ -337,6 +338,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_conditionalAndConditionall
+ static inline bool setJSTestConditionallyReadWrite_conditionalAndConditionallyReadWriteAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "conditionalAndConditionallyReadWriteAttribute", "Node"); });
+@@ -372,6 +374,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteByDeprecatedGlobalSettingAttribute", "Node"); });
+@@ -403,6 +406,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributeUnforgeableSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributeUnforgeable", "Node"); });
+@@ -434,6 +438,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributeUnforgeablePrivateSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributeUnforgeablePrivate", "Node"); });
+@@ -465,6 +470,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteByDeprecatedGlobalSettingAttributePromiseSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLPromise<IDLDouble>>(lexicalGlobalObject, value);
+@@ -496,6 +502,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteBySettingAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteBySettingAttribute", "Node"); });
+@@ -527,6 +534,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteBySettingAttributeUnforgeableSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteBySettingAttributeUnforgeable", "Node"); });
+@@ -558,6 +566,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteBySettingAttributeUnforgeablePrivateSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestConditionallyReadWrite", "enabledConditionallyReadWriteBySettingAttributeUnforgeablePrivate", "Node"); });
+@@ -589,6 +598,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestConditionallyReadWrite_enabledConditionallyReadWr
+ static inline bool setJSTestConditionallyReadWrite_enabledConditionallyReadWriteBySettingAttributePromiseSetter(JSGlobalObject& lexicalGlobalObject, JSTestConditionallyReadWrite& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLPromise<IDLDouble>>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSON.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSON.cpp
+index ac7686d0a8357..3281fe5f24174 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSON.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSON.cpp
+@@ -319,6 +319,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_eventHandlerAttribute, (JSGlobalObj
+ static inline bool setJSTestDefaultToJSON_eventHandlerAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     setEventHandlerAttribute<JSEventListener>(thisObject.wrapped(), eventNames().entHandlerAttributeEvent, value, thisObject);
+     vm.writeBarrier(&thisObject, value);
+     ensureStillAliveHere(value);
+@@ -347,6 +348,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_firstStringAttribute, (JSGlobalObje
+ static inline bool setJSTestDefaultToJSON_firstStringAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -378,6 +380,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_secondLongAttribute, (JSGlobalObjec
+ static inline bool setJSTestDefaultToJSON_secondLongAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -409,6 +412,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_thirdUnJSONableAttribute, (JSGlobal
+ static inline bool setJSTestDefaultToJSON_thirdUnJSONableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestException>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestDefaultToJSON", "thirdUnJSONableAttribute", "TestException"); });
+@@ -440,6 +444,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_fourthUnrestrictedDoubleAttribute,
+ static inline bool setJSTestDefaultToJSON_fourthUnrestrictedDoubleAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnrestrictedDouble>(lexicalGlobalObject, value);
+@@ -471,6 +476,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_fifthLongClampedAttribute, (JSGloba
+ static inline bool setJSTestDefaultToJSON_fifthLongClampedAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLClampAdaptor<IDLLong>>(lexicalGlobalObject, value);
+@@ -502,6 +508,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_sixthTypedefAttribute, (JSGlobalObj
+ static inline bool setJSTestDefaultToJSON_sixthTypedefAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDouble>(lexicalGlobalObject, value);
+@@ -533,6 +540,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_seventhDirectlyToJSONableAttribute,
+ static inline bool setJSTestDefaultToJSON_seventhDirectlyToJSONableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestDefaultToJSONInheritFinal>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestDefaultToJSON", "seventhDirectlyToJSONableAttribute", "TestDefaultToJSONInheritFinal"); });
+@@ -564,6 +572,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_eighthIndirectlyAttribute, (JSGloba
+ static inline bool setJSTestDefaultToJSON_eighthIndirectlyAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestDefaultToJSONIndirectInheritance>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestDefaultToJSON", "eighthIndirectlyAttribute", "TestDefaultToJSONIndirectInheritance"); });
+@@ -595,6 +604,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_ninthOptionalDirectlyToJSONableAttr
+ static inline bool setJSTestDefaultToJSON_ninthOptionalDirectlyToJSONableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLInterface<TestDefaultToJSONInheritFinal>>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestDefaultToJSON", "ninthOptionalDirectlyToJSONableAttribute", "TestDefaultToJSONInheritFinal"); });
+@@ -626,6 +636,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_tenthFrozenArrayAttribute, (JSGloba
+ static inline bool setJSTestDefaultToJSON_tenthFrozenArrayAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLFrozenArray<IDLBoolean>>(lexicalGlobalObject, value);
+@@ -657,6 +668,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_eleventhSequenceAttribute, (JSGloba
+ static inline bool setJSTestDefaultToJSON_eleventhSequenceAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSequence<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -688,6 +700,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_twelfthInterfaceSequenceAttribute,
+ static inline bool setJSTestDefaultToJSON_twelfthInterfaceSequenceAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSequence<IDLInterface<TestDefaultToJSONInheritFinal>>>(lexicalGlobalObject, value);
+@@ -719,6 +732,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSON_thirteenthRecordAttribute, (JSGloba
+ static inline bool setJSTestDefaultToJSON_thirteenthRecordAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSON& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLDOMString, IDLUnsignedShort>>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInherit.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInherit.cpp
+index 0b789dfe55480..d594f428258a7 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInherit.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInherit.cpp
+@@ -200,6 +200,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSONInherit_inheritLongAttribute, (JSGlo
+ static inline bool setJSTestDefaultToJSONInherit_inheritLongAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSONInherit& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInheritFinal.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInheritFinal.cpp
+index 354464d5bf830..9badb42cb84d8 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInheritFinal.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestDefaultToJSONInheritFinal.cpp
+@@ -203,6 +203,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSONInheritFinal_finalLongAttributeFoo,
+ static inline bool setJSTestDefaultToJSONInheritFinal_finalLongAttributeFooSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSONInheritFinal& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -234,6 +235,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDefaultToJSONInheritFinal_finalLongAttributeBar,
+ static inline bool setJSTestDefaultToJSONInheritFinal_finalLongAttributeBarSetter(JSGlobalObject& lexicalGlobalObject, JSTestDefaultToJSONInheritFinal& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestDelegateToSharedSyntheticAttribute.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestDelegateToSharedSyntheticAttribute.cpp
+index 3ccc1c23e73cb..bfecfb8b76402 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestDelegateToSharedSyntheticAttribute.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestDelegateToSharedSyntheticAttribute.cpp
+@@ -191,6 +191,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDelegateToSharedSyntheticAttribute_sharedAttribut
+ static inline bool setJSTestDelegateToSharedSyntheticAttribute_sharedAttribute1Setter(JSGlobalObject& lexicalGlobalObject, JSTestDelegateToSharedSyntheticAttribute& thisObject, JSValue value, PropertyName propertyName)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionStack customElementReactionStack(lexicalGlobalObject);
+     auto& impl = thisObject.wrapped();
+@@ -223,6 +224,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestDelegateToSharedSyntheticAttribute_sharedAttribut
+ static inline bool setJSTestDelegateToSharedSyntheticAttribute_sharedAttribute2Setter(JSGlobalObject& lexicalGlobalObject, JSTestDelegateToSharedSyntheticAttribute& thisObject, JSValue value, PropertyName propertyName)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     CustomElementReactionStack customElementReactionStack(lexicalGlobalObject);
+     auto& impl = thisObject.wrapped();
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestEnabledBySetting.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestEnabledBySetting.cpp
+index 4cd84454915b3..7cf7b6bbd1e03 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestEnabledBySetting.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestEnabledBySetting.cpp
+@@ -344,6 +344,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestEnabledBySetting_enabledBySettingAttribute, (JSGl
+ static inline bool setJSTestEnabledBySetting_enabledBySettingAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestEnabledBySetting& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -381,6 +382,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestEnabledBySetting_enabledByTwoSettingsAttribute, (
+ static inline bool setJSTestEnabledBySetting_enabledByTwoSettingsAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestEnabledBySetting& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -414,6 +416,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestEnabledBySetting_supplementalAttribute, (JSGlobal
+ static inline bool setJSTestEnabledBySetting_supplementalAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestEnabledBySetting& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestGlobalObject.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestGlobalObject.cpp
+index 3f2f79fdbdf37..912eb95b7d58d 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestGlobalObject.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestGlobalObject.cpp
+@@ -754,6 +754,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestGlobalObject_regularAttribute, (JSGlobalObject* l
+ static inline bool setJSTestGlobalObject_regularAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestGlobalObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -785,6 +786,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestGlobalObject_publicAndPrivateAttribute, (JSGlobal
+ static inline bool setJSTestGlobalObject_publicAndPrivateAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestGlobalObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -820,6 +822,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestGlobalObject_publicAndPrivateConditionalAttribute
+ static inline bool setJSTestGlobalObject_publicAndPrivateConditionalAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestGlobalObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -857,6 +860,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestGlobalObject_enabledAtRuntimeAttribute, (JSGlobal
+ static inline bool setJSTestGlobalObject_enabledAtRuntimeAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestGlobalObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestInterface.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestInterface.cpp
+index 983ef70d38a36..8aa6275fe9049 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestInterface.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestInterface.cpp
+@@ -562,6 +562,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_mixinAttribute, (JSGlobalObject* lexica
+ static inline bool setJSTestInterface_mixinAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -597,6 +598,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_mixinCustomAttribute, (JSGlobalObject*
+ static inline bool setJSTestInterface_mixinCustomAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setMixinCustomAttribute(lexicalGlobalObject, value);
+     return true;
+ }
+@@ -628,6 +630,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_mixinNodeAttribute, (JSGlobalObject* le
+ static inline bool setJSTestInterface_mixinNodeAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestInterface", "mixinNodeAttribute", "Node"); });
+@@ -695,6 +698,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterfaceConstructor_supplementalStaticAttr, (JSG
+ static inline bool setJSTestInterfaceConstructor_supplementalStaticAttrSetter(JSGlobalObject& lexicalGlobalObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+     RETURN_IF_EXCEPTION(throwScope, false);
+@@ -747,6 +751,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_supplementalStr2, (JSGlobalObject* lexi
+ static inline bool setJSTestInterface_supplementalStr2Setter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -782,6 +787,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_supplementalStr3, (JSGlobalObject* lexi
+ static inline bool setJSTestInterface_supplementalStr3Setter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setSupplementalStr3(lexicalGlobalObject, value);
+     return true;
+ }
+@@ -813,6 +819,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_supplementalNode, (JSGlobalObject* lexi
+ static inline bool setJSTestInterface_supplementalNodeSetter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestInterface", "supplementalNode", "Node"); });
+@@ -850,6 +857,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestInterface_reflectAttribute, (JSGlobalObject* lexi
+ static inline bool setJSTestInterface_reflectAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestJSBuiltinConstructor.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestJSBuiltinConstructor.cpp
+index d544c173ea8be..2b4a9a1957e26 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestJSBuiltinConstructor.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestJSBuiltinConstructor.cpp
+@@ -200,6 +200,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestJSBuiltinConstructor_testAttributeRWCustom, (JSGl
+ static inline bool setJSTestJSBuiltinConstructor_testAttributeRWCustomSetter(JSGlobalObject& lexicalGlobalObject, JSTestJSBuiltinConstructor& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setTestAttributeRWCustom(lexicalGlobalObject, value);
+     return true;
+ }
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestLegacyNoInterfaceObject.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestLegacyNoInterfaceObject.cpp
+index 8d20a0edd3e6d..644ff6d9bef26 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestLegacyNoInterfaceObject.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestLegacyNoInterfaceObject.cpp
+@@ -187,6 +187,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestLegacyNoInterfaceObject_readWriteStringAttribute,
+ static inline bool setJSTestLegacyNoInterfaceObject_readWriteStringAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestLegacyNoInterfaceObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -216,6 +217,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestLegacyNoInterfaceObject_customGetterSetterStringA
+ static inline bool setJSTestLegacyNoInterfaceObject_customGetterSetterStringAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestLegacyNoInterfaceObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setCustomGetterSetterStringAttribute(lexicalGlobalObject, value);
+     return true;
+ }
+@@ -241,6 +243,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestLegacyNoInterfaceObject_nodeAttribute, (JSGlobalO
+ static inline bool setJSTestLegacyNoInterfaceObject_nodeAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestLegacyNoInterfaceObject& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Node>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestLegacyNoInterfaceObject", "nodeAttribute", "Node"); });
+@@ -271,6 +274,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestLegacyNoInterfaceObjectConstructor_staticStringAt
+ static inline bool setJSTestLegacyNoInterfaceObjectConstructor_staticStringAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+     RETURN_IF_EXCEPTION(throwScope, false);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestMapLikeWithOverriddenOperations.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestMapLikeWithOverriddenOperations.cpp
+index 22649678de974..2a816d3b06c23 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestMapLikeWithOverriddenOperations.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestMapLikeWithOverriddenOperations.cpp
+@@ -213,6 +213,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestMapLikeWithOverriddenOperations_set, (JSGlobalObj
+ static inline bool setJSTestMapLikeWithOverriddenOperations_setSetter(JSGlobalObject& lexicalGlobalObject, JSTestMapLikeWithOverriddenOperations& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestNode.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestNode.cpp
+index 826328f357027..c4c6a9e499f4b 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestNode.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestNode.cpp
+@@ -290,6 +290,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestNode_name, (JSGlobalObject* lexicalGlobalObject,
+ static inline bool setJSTestNode_nameSetter(JSGlobalObject& lexicalGlobalObject, JSTestNode& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestObj.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestObj.cpp
+index 1fe17f6d4ca9f..5906aa83c1e71 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestObj.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestObj.cpp
+@@ -2755,6 +2755,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObjConstructor_staticStringAttr, (JSGlobalObject*
+ static inline bool setJSTestObjConstructor_staticStringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+     RETURN_IF_EXCEPTION(throwScope, false);
+@@ -2813,6 +2814,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_enumAttr, (JSGlobalObject* lexicalGlobalObjec
+ static inline bool setJSTestObj_enumAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto optionalNativeValue = parseEnumeration<TestObj::EnumType>(lexicalGlobalObject, value);
+@@ -2847,6 +2849,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_byteAttr, (JSGlobalObject* lexicalGlobalObjec
+ static inline bool setJSTestObj_byteAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLByte>(lexicalGlobalObject, value);
+@@ -2878,6 +2881,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_octetAttr, (JSGlobalObject* lexicalGlobalObje
+ static inline bool setJSTestObj_octetAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLOctet>(lexicalGlobalObject, value);
+@@ -2909,6 +2913,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_shortAttr, (JSGlobalObject* lexicalGlobalObje
+ static inline bool setJSTestObj_shortAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLShort>(lexicalGlobalObject, value);
+@@ -2940,6 +2945,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_clampedShortAttr, (JSGlobalObject* lexicalGlo
+ static inline bool setJSTestObj_clampedShortAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLClampAdaptor<IDLShort>>(lexicalGlobalObject, value);
+@@ -2971,6 +2977,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_enforceRangeShortAttr, (JSGlobalObject* lexic
+ static inline bool setJSTestObj_enforceRangeShortAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLEnforceRangeAdaptor<IDLShort>>(lexicalGlobalObject, value);
+@@ -3002,6 +3009,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_unsignedShortAttr, (JSGlobalObject* lexicalGl
+ static inline bool setJSTestObj_unsignedShortAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnsignedShort>(lexicalGlobalObject, value);
+@@ -3033,6 +3041,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_longAttr, (JSGlobalObject* lexicalGlobalObjec
+ static inline bool setJSTestObj_longAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -3064,6 +3073,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_longLongAttr, (JSGlobalObject* lexicalGlobalO
+ static inline bool setJSTestObj_longLongAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLongLong>(lexicalGlobalObject, value);
+@@ -3095,6 +3105,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_unsignedLongLongAttr, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_unsignedLongLongAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnsignedLongLong>(lexicalGlobalObject, value);
+@@ -3126,6 +3137,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringAttr, (JSGlobalObject* lexicalGlobalObj
+ static inline bool setJSTestObj_stringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -3157,6 +3169,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_usvstringAttr, (JSGlobalObject* lexicalGlobal
+ static inline bool setJSTestObj_usvstringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUSVString>(lexicalGlobalObject, value);
+@@ -3188,6 +3201,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_testObjAttr, (JSGlobalObject* lexicalGlobalOb
+ static inline bool setJSTestObj_testObjAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestObj>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "testObjAttr", "TestObj"); });
+@@ -3219,6 +3233,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_testNullableObjAttr, (JSGlobalObject* lexical
+ static inline bool setJSTestObj_testNullableObjAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLInterface<TestObj>>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "testNullableObjAttr", "TestObj"); });
+@@ -3250,6 +3265,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_lenientTestObjAttr, (JSGlobalObject* lexicalG
+ static inline bool setJSTestObj_lenientTestObjAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestObj>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "lenientTestObjAttr", "TestObj"); });
+@@ -3294,6 +3310,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringAttrTreatingNullAsEmptyString, (JSGloba
+ static inline bool setJSTestObj_stringAttrTreatingNullAsEmptyStringSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLegacyNullToEmptyStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -3325,6 +3342,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_usvstringAttrTreatingNullAsEmptyString, (JSGl
+ static inline bool setJSTestObj_usvstringAttrTreatingNullAsEmptyStringSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLegacyNullToEmptyStringAdaptor<IDLUSVString>>(lexicalGlobalObject, value);
+@@ -3356,6 +3374,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_byteStringAttrTreatingNullAsEmptyString, (JSG
+ static inline bool setJSTestObj_byteStringAttrTreatingNullAsEmptyStringSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLegacyNullToEmptyStringAdaptor<IDLByteString>>(lexicalGlobalObject, value);
+@@ -3387,6 +3406,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringLongRecordAttr, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_stringLongRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLDOMString, IDLLong>>(lexicalGlobalObject, value);
+@@ -3418,6 +3438,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_usvstringLongRecordAttr, (JSGlobalObject* lex
+ static inline bool setJSTestObj_usvstringLongRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLUSVString, IDLLong>>(lexicalGlobalObject, value);
+@@ -3449,6 +3470,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_usvstringLongRecordAttr, (JSGlobalObject* lex
+ static inline bool setJSTestObj_usvstringLongRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLByteString, IDLLong>>(lexicalGlobalObject, value);
+@@ -3480,6 +3502,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringObjRecordAttr, (JSGlobalObject* lexical
+ static inline bool setJSTestObj_stringObjRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLDOMString, IDLInterface<TestObj>>>(lexicalGlobalObject, value);
+@@ -3511,6 +3534,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringNullableObjRecordAttr, (JSGlobalObject*
+ static inline bool setJSTestObj_stringNullableObjRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLDOMString, IDLNullable<IDLInterface<TestObj>>>>(lexicalGlobalObject, value);
+@@ -3542,6 +3566,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringVoidCallbackRecordAttr, (JSGlobalObject
+ static inline bool setJSTestObj_stringVoidCallbackRecordAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLRecord<IDLDOMString, IDLCallbackFunction<JSVoidCallback>>>(lexicalGlobalObject, value, *thisObject.globalObject());
+@@ -3573,6 +3598,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_dictionaryAttr, (JSGlobalObject* lexicalGloba
+ static inline bool setJSTestObj_dictionaryAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDictionary<TestObj::Dictionary>>(lexicalGlobalObject, value);
+@@ -3604,6 +3630,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_nullableDictionaryAttr, (JSGlobalObject* lexi
+ static inline bool setJSTestObj_nullableDictionaryAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLDictionary<TestObj::Dictionary>>>(lexicalGlobalObject, value);
+@@ -3635,6 +3662,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_annotatedTypeInUnionAttr, (JSGlobalObject* le
+ static inline bool setJSTestObj_annotatedTypeInUnionAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnion<IDLDOMString, IDLClampAdaptor<IDLLong>>>(lexicalGlobalObject, value);
+@@ -3666,6 +3694,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_annotatedTypeInSequenceAttr, (JSGlobalObject*
+ static inline bool setJSTestObj_annotatedTypeInSequenceAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSequence<IDLClampAdaptor<IDLLong>>>(lexicalGlobalObject, value);
+@@ -3697,6 +3726,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_implementationEnumAttr, (JSGlobalObject* lexi
+ static inline bool setJSTestObj_implementationEnumAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto optionalNativeValue = parseEnumeration<AlternateEnumName>(lexicalGlobalObject, value);
+@@ -3744,6 +3774,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_XMLObjAttr, (JSGlobalObject* lexicalGlobalObj
+ static inline bool setJSTestObj_XMLObjAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<TestObj>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "XMLObjAttr", "TestObj"); });
+@@ -3775,6 +3806,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_create, (JSGlobalObject* lexicalGlobalObject,
+ static inline bool setJSTestObj_createSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLBoolean>(lexicalGlobalObject, value);
+@@ -3806,6 +3838,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedStringAttr, (JSGlobalObject* lexical
+ static inline bool setJSTestObj_reflectedStringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -3837,6 +3870,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedUSVStringAttr, (JSGlobalObject* lexi
+ static inline bool setJSTestObj_reflectedUSVStringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLUSVString>>(lexicalGlobalObject, value);
+@@ -3868,6 +3902,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedIntegralAttr, (JSGlobalObject* lexic
+ static inline bool setJSTestObj_reflectedIntegralAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -3899,6 +3934,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedUnsignedIntegralAttr, (JSGlobalObjec
+ static inline bool setJSTestObj_reflectedUnsignedIntegralAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnsignedLong>(lexicalGlobalObject, value);
+@@ -3930,6 +3966,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedBooleanAttr, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_reflectedBooleanAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLBoolean>(lexicalGlobalObject, value);
+@@ -3961,6 +3998,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedElementAttr, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_reflectedElementAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<Element>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "reflectedElementAttr", "Element"); });
+@@ -3992,6 +4030,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedElementsArrayAttr, (JSGlobalObject*
+ static inline bool setJSTestObj_reflectedElementsArrayAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLFrozenArray<IDLInterface<Element>>>(lexicalGlobalObject, value);
+@@ -4023,6 +4062,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedURLAttr, (JSGlobalObject* lexicalGlo
+ static inline bool setJSTestObj_reflectedURLAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -4054,6 +4094,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedUSVURLAttr, (JSGlobalObject* lexical
+ static inline bool setJSTestObj_reflectedUSVURLAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLUSVString>>(lexicalGlobalObject, value);
+@@ -4085,6 +4126,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedStringAttr, (JSGlobalObject* lexical
+ static inline bool setJSTestObj_reflectedStringAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -4116,6 +4158,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedCustomIntegralAttr, (JSGlobalObject*
+ static inline bool setJSTestObj_reflectedCustomIntegralAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4147,6 +4190,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedCustomBooleanAttr, (JSGlobalObject*
+ static inline bool setJSTestObj_reflectedCustomBooleanAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLBoolean>(lexicalGlobalObject, value);
+@@ -4178,6 +4222,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_reflectedCustomURLAttr, (JSGlobalObject* lexi
+ static inline bool setJSTestObj_reflectedCustomURLAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAtomStringAdaptor<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -4213,6 +4258,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_enabledAtRuntimeAttribute, (JSGlobalObject* l
+ static inline bool setJSTestObj_enabledAtRuntimeAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -4249,6 +4295,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObjConstructor_enabledAtRuntimeAttributeStatic, (
+ static inline bool setJSTestObjConstructor_enabledAtRuntimeAttributeStaticSetter(JSGlobalObject& lexicalGlobalObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+     RETURN_IF_EXCEPTION(throwScope, false);
+@@ -4281,6 +4328,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_typedArrayAttr, (JSGlobalObject* lexicalGloba
+ static inline bool setJSTestObj_typedArrayAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLFloat32Array>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "typedArrayAttr", "Float32Array"); });
+@@ -4310,6 +4358,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_customAttr, (JSGlobalObject* lexicalGlobalObj
+ static inline bool setJSTestObj_customAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     thisObject.setCustomAttr(lexicalGlobalObject, value);
+     return true;
+ }
+@@ -4333,6 +4382,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_onfoo, (JSGlobalObject* lexicalGlobalObject,
+ static inline bool setJSTestObj_onfooSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     setEventHandlerAttribute<JSEventListener>(thisObject.wrapped(), eventNames().fooEvent, value, thisObject);
+     vm.writeBarrier(&thisObject, value);
+     ensureStillAliveHere(value);
+@@ -4359,6 +4409,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_onwebkitfoo, (JSGlobalObject* lexicalGlobalOb
+ static inline bool setJSTestObj_onwebkitfooSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     setEventHandlerAttribute<JSEventListener>(thisObject.wrapped(), eventNames().fooEvent, value, thisObject);
+     vm.writeBarrier(&thisObject, value);
+     ensureStillAliveHere(value);
+@@ -4387,6 +4438,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_withCurrentGlobalObjectAttribute, (JSGlobalOb
+ static inline bool setJSTestObj_withCurrentGlobalObjectAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4418,6 +4470,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_withCallWithAndSetterCallWithAttribute, (JSGl
+ static inline bool setJSTestObj_withCallWithAndSetterCallWithAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4449,6 +4502,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_withSetterCallWithAttribute, (JSGlobalObject*
+ static inline bool setJSTestObj_withSetterCallWithAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -4484,6 +4538,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionalAttr1, (JSGlobalObject* lexicalGlo
+ static inline bool setJSTestObj_conditionalAttr1Setter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4521,6 +4576,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionalAttr2, (JSGlobalObject* lexicalGlo
+ static inline bool setJSTestObj_conditionalAttr2Setter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4558,6 +4614,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionalAttr3, (JSGlobalObject* lexicalGlo
+ static inline bool setJSTestObj_conditionalAttr3Setter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4690,6 +4747,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_anyAttribute, (JSGlobalObject* lexicalGlobalO
+ static inline bool setJSTestObj_anyAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLAny>(lexicalGlobalObject, value);
+@@ -4721,6 +4779,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_objectAttribute, (JSGlobalObject* lexicalGlob
+ static inline bool setJSTestObj_objectAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLObject>(lexicalGlobalObject, value);
+@@ -4765,6 +4824,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_mutablePoint, (JSGlobalObject* lexicalGlobalO
+ static inline bool setJSTestObj_mutablePointSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLInterface<SVGPoint>>(lexicalGlobalObject, value, [](JSC::JSGlobalObject& lexicalGlobalObject, JSC::ThrowScope& scope) { throwAttributeTypeError(lexicalGlobalObject, scope, "TestObject", "mutablePoint", "SVGPoint"); });
+@@ -4796,6 +4856,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_strawberry, (JSGlobalObject* lexicalGlobalObj
+ static inline bool setJSTestObj_strawberrySetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4840,6 +4901,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_id, (JSGlobalObject* lexicalGlobalObject, Enc
+ static inline bool setJSTestObj_idSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -4963,6 +5025,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_nullableLongSettableAttribute, (JSGlobalObjec
+ static inline bool setJSTestObj_nullableLongSettableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLLong>>(lexicalGlobalObject, value);
+@@ -4994,6 +5057,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_nullableStringSettableAttribute, (JSGlobalObj
+ static inline bool setJSTestObj_nullableStringSettableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLDOMString>>(lexicalGlobalObject, value);
+@@ -5025,6 +5089,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_nullableUSVStringSettableAttribute, (JSGlobal
+ static inline bool setJSTestObj_nullableUSVStringSettableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLUSVString>>(lexicalGlobalObject, value);
+@@ -5056,6 +5121,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_nullableByteStringSettableAttribute, (JSGloba
+ static inline bool setJSTestObj_nullableByteStringSettableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLNullable<IDLByteString>>(lexicalGlobalObject, value);
+@@ -5100,6 +5166,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_attributeWithReservedEnumType, (JSGlobalObjec
+ static inline bool setJSTestObj_attributeWithReservedEnumTypeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto optionalNativeValue = parseEnumeration<TestObj::Optional>(lexicalGlobalObject, value);
+@@ -5160,6 +5227,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_putForwardsAttribute, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_putForwardsAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto id = Identifier::fromString(vm, "putForwardsAttribute"_s);
+     auto valueToForwardTo = thisObject.get(&lexicalGlobalObject, id);
+@@ -5196,6 +5264,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_putForwardsNullableAttribute, (JSGlobalObject
+ static inline bool setJSTestObj_putForwardsNullableAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto id = Identifier::fromString(vm, "putForwardsNullableAttribute"_s);
+     auto valueToForwardTo = thisObject.get(&lexicalGlobalObject, id);
+@@ -5232,6 +5301,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_stringifierAttribute, (JSGlobalObject* lexica
+ static inline bool setJSTestObj_stringifierAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUSVString>(lexicalGlobalObject, value);
+@@ -5263,6 +5333,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionallyExposedToWindowAttribute, (JSGlo
+ static inline bool setJSTestObj_conditionallyExposedToWindowAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -5294,6 +5365,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionallyExposedToWorkerAttribute, (JSGlo
+ static inline bool setJSTestObj_conditionallyExposedToWorkerAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -5325,6 +5397,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_conditionallyExposedToWindowAndWorkerAttribut
+ static inline bool setJSTestObj_conditionallyExposedToWindowAndWorkerAttributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+@@ -5356,6 +5429,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_dash_leading_dash_hyphen_dash_attribute, (JSG
+ static inline bool setJSTestObj_dash_leading_dash_hyphen_dash_attributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -5387,6 +5461,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_trailing_dash_hyphen_dash_attribute_dash_, (J
+ static inline bool setJSTestObj_trailing_dash_hyphen_dash_attribute_dash_Setter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -5418,6 +5493,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_leading_underscore_attribute, (JSGlobalObject
+ static inline bool setJSTestObj_leading_underscore_attributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -5449,6 +5525,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_double_leading_underscore_attribute, (JSGloba
+ static inline bool setJSTestObj_double_leading_underscore_attributeSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -5480,6 +5557,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_trailing_underscore_attribute_, (JSGlobalObje
+ static inline bool setJSTestObj_trailing_underscore_attribute_Setter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+@@ -5511,6 +5589,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestObj_search, (JSGlobalObject* lexicalGlobalObject,
+ static inline bool setJSTestObj_searchSetter(JSGlobalObject& lexicalGlobalObject, JSTestObj& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUSVString>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestSerializedScriptValueInterface.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestSerializedScriptValueInterface.cpp
+index 828e887771035..d4403b08aa8ed 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestSerializedScriptValueInterface.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestSerializedScriptValueInterface.cpp
+@@ -212,6 +212,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestSerializedScriptValueInterface_value, (JSGlobalOb
+ static inline bool setJSTestSerializedScriptValueInterface_valueSetter(JSGlobalObject& lexicalGlobalObject, JSTestSerializedScriptValueInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSerializedScriptValue<SerializedScriptValue>>(lexicalGlobalObject, value);
+@@ -261,6 +262,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestSerializedScriptValueInterface_cachedValue, (JSGl
+ static inline bool setJSTestSerializedScriptValueInterface_cachedValueSetter(JSGlobalObject& lexicalGlobalObject, JSTestSerializedScriptValueInterface& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSerializedScriptValue<SerializedScriptValue>>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestSetLikeWithOverriddenOperations.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestSetLikeWithOverriddenOperations.cpp
+index 240e1108cb02c..11638e1a0dcd4 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestSetLikeWithOverriddenOperations.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestSetLikeWithOverriddenOperations.cpp
+@@ -211,6 +211,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestSetLikeWithOverriddenOperations_add, (JSGlobalObj
+ static inline bool setJSTestSetLikeWithOverriddenOperations_addSetter(JSGlobalObject& lexicalGlobalObject, JSTestSetLikeWithOverriddenOperations& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLLong>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestStringifierReadWriteAttribute.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestStringifierReadWriteAttribute.cpp
+index 0b5507be7d3b3..f3122bc70904b 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestStringifierReadWriteAttribute.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestStringifierReadWriteAttribute.cpp
+@@ -190,6 +190,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestStringifierReadWriteAttribute_identifier, (JSGlob
+ static inline bool setJSTestStringifierReadWriteAttribute_identifierSetter(JSGlobalObject& lexicalGlobalObject, JSTestStringifierReadWriteAttribute& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLDOMString>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/bindings/scripts/test/JS/JSTestTypedefs.cpp b/Source/WebCore/bindings/scripts/test/JS/JSTestTypedefs.cpp
+index 515f92a56f12c..5cd4d424be4c9 100644
+--- a/Source/WebCore/bindings/scripts/test/JS/JSTestTypedefs.cpp
++++ b/Source/WebCore/bindings/scripts/test/JS/JSTestTypedefs.cpp
+@@ -304,6 +304,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_unsignedLongLongAttr, (JSGlobalObject* l
+ static inline bool setJSTestTypedefs_unsignedLongLongAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnsignedLongLong>(lexicalGlobalObject, value);
+@@ -335,6 +336,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_serializedScriptValue, (JSGlobalObject*
+ static inline bool setJSTestTypedefs_serializedScriptValueSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLSerializedScriptValue<SerializedScriptValue>>(lexicalGlobalObject, value);
+@@ -377,6 +379,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_attributeWithClamp, (JSGlobalObject* lex
+ static inline bool setJSTestTypedefs_attributeWithClampSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLClampAdaptor<IDLUnsignedLongLong>>(lexicalGlobalObject, value);
+@@ -408,6 +411,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_attributeWithClampInTypedef, (JSGlobalOb
+ static inline bool setJSTestTypedefs_attributeWithClampInTypedefSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLClampAdaptor<IDLLong>>(lexicalGlobalObject, value);
+@@ -439,6 +443,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_bufferSourceAttr, (JSGlobalObject* lexic
+ static inline bool setJSTestTypedefs_bufferSourceAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnion<IDLArrayBufferView, IDLArrayBuffer>>(lexicalGlobalObject, value);
+@@ -470,6 +475,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsTestTypedefs_epochTimeStampAttr, (JSGlobalObject* lex
+ static inline bool setJSTestTypedefs_epochTimeStampAttrSetter(JSGlobalObject& lexicalGlobalObject, JSTestTypedefs& thisObject, JSValue value)
+ {
+     auto& vm = JSC::getVM(&lexicalGlobalObject);
++    UNUSED_PARAM(vm);
+     auto throwScope = DECLARE_THROW_SCOPE(vm);
+     auto& impl = thisObject.wrapped();
+     auto nativeValue = convert<IDLUnsignedLongLong>(lexicalGlobalObject, value);
+diff --git a/Source/WebCore/css/CSSStyleSheet.cpp b/Source/WebCore/css/CSSStyleSheet.cpp
+index 0374f25162fb6..1c4abd3bca5bf 100644
+--- a/Source/WebCore/css/CSSStyleSheet.cpp
++++ b/Source/WebCore/css/CSSStyleSheet.cpp
+@@ -486,30 +486,30 @@ Document* CSSStyleSheet::constructorDocument() const
+     return m_constructorDocument.get();
+ }
+ 
+-void CSSStyleSheet::addAdoptingTreeScope(TreeScope& treeScope)
+-{
+-    if (auto* shadowRoot = dynamicDowncast<ShadowRoot>(treeScope.rootNode())) {
+-        m_adoptingShadowRoots.add(*shadowRoot);
+-        shadowRoot->styleScope().didChangeActiveStyleSheetCandidates();
+-    } else {
+-        auto& document = downcast<Document>(treeScope.rootNode());
+-        m_adoptingDocuments.add(document);
+-        document.styleScope().didChangeActiveStyleSheetCandidates();
+-    }
++void CSSStyleSheet::addAdoptingTreeScope(Document& document)
++{
++    m_adoptingDocuments.add(document);
++    document.styleScope().didChangeActiveStyleSheetCandidates();
+ }
+ 
+-void CSSStyleSheet::removeAdoptingTreeScope(TreeScope& treeScope, IsTreeScopeBeingDestroyed isTreeScopeBeingDestroyed)
++void CSSStyleSheet::addAdoptingTreeScope(ShadowRoot& shadowRoot)
+ {
+-    if (auto* shadowRoot = dynamicDowncast<ShadowRoot>(treeScope.rootNode())) {
+-        m_adoptingShadowRoots.remove(*shadowRoot);
+-        if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
+-            shadowRoot->styleScope().didChangeStyleSheetContents();
+-    } else {
+-        auto& document = downcast<Document>(treeScope.rootNode());
+-        m_adoptingDocuments.remove(document);
+-        if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
+-            document.styleScope().didChangeStyleSheetContents();
+-    }
++    m_adoptingShadowRoots.add(shadowRoot);
++    shadowRoot.styleScope().didChangeActiveStyleSheetCandidates();
++}
++
++void CSSStyleSheet::removeAdoptingTreeScope(Document& document, IsTreeScopeBeingDestroyed isTreeScopeBeingDestroyed)
++{
++    m_adoptingDocuments.remove(document);
++    if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
++        document.styleScope().didChangeStyleSheetContents();
++}
++
++void CSSStyleSheet::removeAdoptingTreeScope(ShadowRoot& shadowRoot, IsTreeScopeBeingDestroyed isTreeScopeBeingDestroyed)
++{
++    m_adoptingShadowRoots.remove(shadowRoot);
++    if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
++        shadowRoot.styleScope().didChangeStyleSheetContents();
+ }
+ 
+ CSSStyleSheet::RuleMutationScope::RuleMutationScope(CSSStyleSheet* sheet, RuleMutationType mutationType, StyleRuleKeyframes* insertedKeyframesRule)
+diff --git a/Source/WebCore/css/CSSStyleSheet.h b/Source/WebCore/css/CSSStyleSheet.h
+index 72ca5d729c6cc..c4bdaa9f7b2a7 100644
+--- a/Source/WebCore/css/CSSStyleSheet.h
++++ b/Source/WebCore/css/CSSStyleSheet.h
+@@ -105,8 +105,10 @@ class CSSStyleSheet final : public StyleSheet {
+     void clearOwnerRule() { m_ownerRule = nullptr; }
+ 
+     enum class IsTreeScopeBeingDestroyed : bool { No, Yes };
+-    void removeAdoptingTreeScope(TreeScope&, IsTreeScopeBeingDestroyed);
+-    void addAdoptingTreeScope(TreeScope&);
++    void removeAdoptingTreeScope(Document&, IsTreeScopeBeingDestroyed);
++    void removeAdoptingTreeScope(ShadowRoot&, IsTreeScopeBeingDestroyed);
++    void addAdoptingTreeScope(Document&);
++    void addAdoptingTreeScope(ShadowRoot&);
+ 
+     Document* ownerDocument() const;
+     CSSStyleSheet& rootStyleSheet();
+diff --git a/Source/WebCore/css/CSSStyleSheetObservableArray.cpp b/Source/WebCore/css/CSSStyleSheetObservableArray.cpp
+new file mode 100644
+index 0000000000000..215fd38f0b45e
+--- /dev/null
++++ b/Source/WebCore/css/CSSStyleSheetObservableArray.cpp
+@@ -0,0 +1,167 @@
++/*
++ * Copyright (C) 2022 Apple Inc.  All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#include "config.h"
++#include "CSSStyleSheetObservableArray.h"
++
++#include "Document.h"
++#include "JSCSSStyleSheet.h"
++#include "JSDOMConvert.h"
++#include "ShadowRoot.h"
++#include "TreeScope.h"
++
++namespace WebCore {
++
++Ref<CSSStyleSheetObservableArray> CSSStyleSheetObservableArray::create(Document& document)
++{
++    return adoptRef(*new CSSStyleSheetObservableArray(document));
++}
++
++Ref<CSSStyleSheetObservableArray> CSSStyleSheetObservableArray::create(ShadowRoot& shadowRoot)
++{
++    return adoptRef(*new CSSStyleSheetObservableArray(shadowRoot));
++}
++
++CSSStyleSheetObservableArray::CSSStyleSheetObservableArray(Document& document)
++    : m_treeScope(WeakPtr { document })
++{
++}
++
++CSSStyleSheetObservableArray::CSSStyleSheetObservableArray(ShadowRoot& shadowRoot)
++    : m_treeScope(WeakPtr { shadowRoot })
++{
++}
++
++void CSSStyleSheetObservableArray::willDestroyTreeScope()
++{
++    for (auto& sheet : m_sheets)
++        willRemoveSheet(*sheet, CSSStyleSheet::IsTreeScopeBeingDestroyed::Yes);
++    m_treeScope = nullptr;
++}
++
++bool CSSStyleSheetObservableArray::setValueAt(JSC::JSGlobalObject* lexicalGlobalObject, unsigned index, JSC::JSValue value)
++{
++    auto& vm = lexicalGlobalObject->vm();
++    auto scope = DECLARE_THROW_SCOPE(vm);
++
++    if (index > m_sheets.size())
++        return false;
++
++    RefPtr sheet = convert<IDLInterface<CSSStyleSheet>>(*lexicalGlobalObject, value);
++    if (!sheet)
++        return false;
++
++    if (auto exception = shouldThrowWhenAddingSheet(*sheet)) {
++        throwException(lexicalGlobalObject, scope, createDOMException(*lexicalGlobalObject, WTFMove(*exception)));
++        return false;
++    }
++
++    if (index == m_sheets.size())
++        m_sheets.append(sheet.copyRef());
++    else
++        m_sheets[index] = sheet.copyRef();
++
++    didAddSheet(*sheet);
++    return true;
++}
++
++bool CSSStyleSheetObservableArray::deleteValueAt(JSC::JSGlobalObject*, unsigned index)
++{
++    if (index >= m_sheets.size())
++        return false;
++
++    auto sheet = std::exchange(m_sheets[index], nullptr);
++    m_sheets.remove(index);
++    willRemoveSheet(*sheet, CSSStyleSheet::IsTreeScopeBeingDestroyed::No);
++    return true;
++}
++
++JSC::JSValue CSSStyleSheetObservableArray::valueAt(JSC::JSGlobalObject* lexicalGlobalObject, unsigned index) const
++{
++    if (index >= m_sheets.size())
++        return JSC::jsUndefined();
++    return toJS(lexicalGlobalObject, JSC::jsCast<JSDOMGlobalObject*>(lexicalGlobalObject), m_sheets[index].get());
++}
++
++ExceptionOr<void> CSSStyleSheetObservableArray::setSheets(Vector<RefPtr<CSSStyleSheet>>&& sheets)
++{
++    for (auto& sheet : sheets) {
++        if (auto exception = shouldThrowWhenAddingSheet(*sheet))
++            return WTFMove(*exception);
++    }
++
++    for (auto& sheet : m_sheets)
++        willRemoveSheet(*sheet, CSSStyleSheet::IsTreeScopeBeingDestroyed::No);
++    m_sheets = WTFMove(sheets);
++    for (auto& sheet : m_sheets)
++        didAddSheet(*sheet);
++
++    return { };
++}
++
++std::optional<Exception> CSSStyleSheetObservableArray::shouldThrowWhenAddingSheet(const CSSStyleSheet& sheet) const
++{
++    if (!sheet.wasConstructedByJS())
++        return Exception { NotAllowedError, "Sheet needs to be constructed by JavaScript"_s };
++    auto* treeScope = this->treeScope();
++    if (!treeScope || sheet.constructorDocument() != &treeScope->documentScope())
++        return Exception { NotAllowedError, "Sheet constructor document doesn't match"_s };
++    return std::nullopt;
++}
++
++TreeScope* CSSStyleSheetObservableArray::treeScope() const
++{
++    return WTF::switchOn(m_treeScope, [](const WeakPtr<Document, WeakPtrImplWithEventTargetData>& document) -> TreeScope* {
++        return document.get();
++    }, [](const WeakPtr<ShadowRoot, WeakPtrImplWithEventTargetData>& shadowRoot) -> TreeScope* {
++        return shadowRoot.get();
++    }, [](std::nullptr_t) -> TreeScope* {
++        return nullptr;
++    });
++}
++
++void CSSStyleSheetObservableArray::didAddSheet(CSSStyleSheet& sheet)
++{
++    WTF::switchOn(m_treeScope, [&](const WeakPtr<Document, WeakPtrImplWithEventTargetData>& document) {
++        if (document)
++            sheet.addAdoptingTreeScope(*document);
++    }, [&](const WeakPtr<ShadowRoot, WeakPtrImplWithEventTargetData>& shadowRoot) {
++        if (shadowRoot)
++            sheet.addAdoptingTreeScope(*shadowRoot);
++    }, [](std::nullptr_t) { });
++}
++
++void CSSStyleSheetObservableArray::willRemoveSheet(CSSStyleSheet& sheet, CSSStyleSheet::IsTreeScopeBeingDestroyed isTreeScopeBeingDestroyed)
++{
++    WTF::switchOn(m_treeScope, [&](const WeakPtr<Document, WeakPtrImplWithEventTargetData>& document) {
++        if (document)
++            sheet.removeAdoptingTreeScope(*document, isTreeScopeBeingDestroyed);
++    }, [&](const WeakPtr<ShadowRoot, WeakPtrImplWithEventTargetData>& shadowRoot) {
++        if (shadowRoot)
++            sheet.removeAdoptingTreeScope(*shadowRoot, isTreeScopeBeingDestroyed);
++    }, [](std::nullptr_t) { });
++}
++
++} // namespace WebCore
+diff --git a/Source/WebCore/css/CSSStyleSheetObservableArray.h b/Source/WebCore/css/CSSStyleSheetObservableArray.h
+new file mode 100644
+index 0000000000000..82133068603f3
+--- /dev/null
++++ b/Source/WebCore/css/CSSStyleSheetObservableArray.h
+@@ -0,0 +1,69 @@
++/*
++ * Copyright (C) 2022 Apple Inc.  All rights reserved.
++ *
++ * Redistribution and use in source and binary forms, with or without
++ * modification, are permitted provided that the following conditions
++ * are met:
++ * 1. Redistributions of source code must retain the above copyright
++ *    notice, this list of conditions and the following disclaimer.
++ * 2. Redistributions in binary form must reproduce the above copyright
++ *    notice, this list of conditions and the following disclaimer in the
++ *    documentation and/or other materials provided with the distribution.
++ *
++ * THIS SOFTWARE IS PROVIDED BY APPLE INC. ``AS IS'' AND ANY
++ * EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
++ * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR
++ * PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL APPLE INC. OR
++ * CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
++ * EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
++ * PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
++ * PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
++ * OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
++ * (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
++ * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
++ */
++
++#pragma once
++
++#include "CSSStyleSheet.h"
++#include "ExceptionOr.h"
++#include "JSObservableArray.h"
++
++namespace WebCore {
++
++class Document;
++class ShadowRoot;
++class TreeScope;
++
++class CSSStyleSheetObservableArray : public JSC::ObservableArray {
++public:
++    static Ref<CSSStyleSheetObservableArray> create(Document&);
++    static Ref<CSSStyleSheetObservableArray> create(ShadowRoot&);
++
++    ExceptionOr<void> setSheets(Vector<RefPtr<CSSStyleSheet>>&&);
++    const Vector<RefPtr<CSSStyleSheet>>& sheets() const { return m_sheets; }
++
++    void willDestroyTreeScope();
++
++private:
++    explicit CSSStyleSheetObservableArray(Document&);
++    explicit CSSStyleSheetObservableArray(ShadowRoot&);
++
++    std::optional<Exception> shouldThrowWhenAddingSheet(const CSSStyleSheet&) const;
++
++    // JSC::ObservableArray
++    bool setValueAt(JSC::JSGlobalObject*, unsigned index, JSC::JSValue) final;
++    bool deleteValueAt(JSC::JSGlobalObject*, unsigned index) final;
++    JSC::JSValue valueAt(JSC::JSGlobalObject*, unsigned index) const final;
++    unsigned length() const final { return m_sheets.size(); }
++
++    TreeScope* treeScope() const;
++
++    void didAddSheet(CSSStyleSheet&);
++    void willRemoveSheet(CSSStyleSheet&, CSSStyleSheet::IsTreeScopeBeingDestroyed);
++
++    std::variant<WeakPtr<Document, WeakPtrImplWithEventTargetData>, WeakPtr<ShadowRoot, WeakPtrImplWithEventTargetData>, std::nullptr_t> m_treeScope;
++    Vector<RefPtr<CSSStyleSheet>> m_sheets;
++};
++
++} // namespace WebCore
+diff --git a/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl b/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
+index 2ba8fb3dad3bf..46f401d82f39a 100644
+--- a/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
++++ b/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
+@@ -28,7 +28,7 @@ partial interface mixin DocumentOrShadowRoot {
+     [SameObject] readonly attribute StyleSheetList styleSheets;
+ 
+     // FIXME: This should use an ObservableArray<CSSStyleSheet> but we don't support this yet.
+-    // https://bugs.webkit.org/show_bug.cgi?id=245689
+-    [EnabledBySetting=ConstructableStylesheetsEnabled] attribute FrozenArray<CSSStyleSheet> adoptedStyleSheets;
++    // https://bugs.webkit.org/show_bug.cgi?id=238281
++    [EnabledBySetting=ConstructableStylesheetsEnabled, CallWith=CurrentGlobalObject, ImplementedAs=adoptedStyleSheetWrapper, CachedAttribute, CustomSetter] attribute any adoptedStyleSheets;
+ };
+ 
+diff --git a/Source/WebCore/dom/TreeScope.cpp b/Source/WebCore/dom/TreeScope.cpp
+index f7f4a4da47b36..5d9a1b0516dab 100644
+--- a/Source/WebCore/dom/TreeScope.cpp
++++ b/Source/WebCore/dom/TreeScope.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include "Attr.h"
+ #include "CSSStyleSheet.h"
++#include "CSSStyleSheetObservableArray.h"
+ #include "DOMWindow.h"
+ #include "ElementIterator.h"
+ #include "FocusController.h"
+@@ -41,6 +42,7 @@
+ #include "HTMLMapElement.h"
+ #include "HitTestResult.h"
+ #include "IdTargetObserverRegistry.h"
++#include "JSObservableArray.h"
+ #include "NodeRareData.h"
+ #include "Page.h"
+ #include "PointerLockController.h"
+@@ -54,8 +56,7 @@
+ namespace WebCore {
+ 
+ struct SameSizeAsTreeScope {
+-    void* pointers[10];
+-    Vector<void*> vector;
++    void* pointers[11];
+ };
+ 
+ static_assert(sizeof(TreeScope) == sizeof(SameSizeAsTreeScope), "treescope should stay small");
+@@ -67,6 +68,7 @@ TreeScope::TreeScope(ShadowRoot& shadowRoot, Document& document)
+     , m_documentScope(document)
+     , m_parentTreeScope(&document)
+     , m_idTargetObserverRegistry(makeUnique<IdTargetObserverRegistry>())
++    , m_adoptedStyleSheets(CSSStyleSheetObservableArray::create(shadowRoot))
+ {
+     shadowRoot.setTreeScope(*this);
+ }
+@@ -76,14 +78,14 @@ TreeScope::TreeScope(Document& document)
+     , m_documentScope(document)
+     , m_parentTreeScope(nullptr)
+     , m_idTargetObserverRegistry(makeUnique<IdTargetObserverRegistry>())
++    , m_adoptedStyleSheets(CSSStyleSheetObservableArray::create(document))
+ {
+     document.setTreeScope(*this);
+ }
+ 
+ TreeScope::~TreeScope()
+ {
+-    for (auto& sheet : m_adoptedStyleSheets)
+-        sheet->removeAdoptingTreeScope(*this, CSSStyleSheet::IsTreeScopeBeingDestroyed::Yes);
++    m_adoptedStyleSheets->willDestroyTreeScope();
+ }
+ 
+ void TreeScope::destroyTreeScopeData()
+@@ -553,21 +555,17 @@ RadioButtonGroups& TreeScope::radioButtonGroups()
+ 
+ const Vector<RefPtr<CSSStyleSheet>>& TreeScope::adoptedStyleSheets() const
+ {
+-    return m_adoptedStyleSheets;
++    return m_adoptedStyleSheets->sheets();
++}
++
++JSC::JSValue TreeScope::adoptedStyleSheetWrapper(JSDOMGlobalObject& lexicalGlobalObject)
++{
++    return JSC::JSObservableArray::create(&lexicalGlobalObject, m_adoptedStyleSheets.copyRef());
+ }
+ 
+ ExceptionOr<void> TreeScope::setAdoptedStyleSheets(Vector<RefPtr<CSSStyleSheet>>&& sheets)
+ {
+-    for (auto& sheet : sheets) {
+-        if (!sheet->wasConstructedByJS() || sheet->constructorDocument() != &documentScope())
+-            return Exception { NotAllowedError, "Sheet needs to be constructed by JavaScript and its constructor document must match"_s };
+-    }
+-    for (auto& sheet : m_adoptedStyleSheets)
+-        sheet->removeAdoptingTreeScope(*this, CSSStyleSheet::IsTreeScopeBeingDestroyed::No);
+-    m_adoptedStyleSheets = WTFMove(sheets);
+-    for (auto& sheet : m_adoptedStyleSheets)
+-        sheet->addAdoptingTreeScope(*this);
+-    return { };
++    return m_adoptedStyleSheets->setSheets(WTFMove(sheets));
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/dom/TreeScope.h b/Source/WebCore/dom/TreeScope.h
+index 3c9462049b9c0..bc73c6acce585 100644
+--- a/Source/WebCore/dom/TreeScope.h
++++ b/Source/WebCore/dom/TreeScope.h
+@@ -27,6 +27,7 @@
+ #pragma once
+ 
+ #include "ExceptionOr.h"
++#include "JSValueInWrappedObject.h"
+ #include "TreeScopeOrderedMap.h"
+ #include <memory>
+ #include <wtf/Forward.h>
+@@ -36,6 +37,7 @@
+ namespace WebCore {
+ 
+ class CSSStyleSheet;
++class CSSStyleSheetObservableArray;
+ class ContainerNode;
+ class Document;
+ class Element;
+@@ -114,6 +116,7 @@ class TreeScope {
+ 
+     RadioButtonGroups& radioButtonGroups();
+ 
++    JSC::JSValue adoptedStyleSheetWrapper(JSDOMGlobalObject&);
+     const Vector<RefPtr<CSSStyleSheet>>& adoptedStyleSheets() const;
+     ExceptionOr<void> setAdoptedStyleSheets(Vector<RefPtr<CSSStyleSheet>>&&);
+ 
+@@ -145,7 +148,7 @@ class TreeScope {
+     std::unique_ptr<IdTargetObserverRegistry> m_idTargetObserverRegistry;
+     
+     std::unique_ptr<RadioButtonGroups> m_radioButtonGroups;
+-    Vector<RefPtr<CSSStyleSheet>> m_adoptedStyleSheets;
++    Ref<CSSStyleSheetObservableArray> m_adoptedStyleSheets;
+ };
+ 
+ inline bool TreeScope::hasElementWithId(const AtomStringImpl& id) const

@@ -1,0 +1,36 @@
+<!doctype html><script src="_check.js"></script>
+<style id="st">#zz{}</style><div id="a">a</div><div id="host"></div>
+<script>
+// Constructable stylesheets: new CSSStyleSheet(), replaceSync/replace, document/shadowRoot.adoptedStyleSheets.
+// GitHub's popover polyfill uses this; without it the polyfill falls back to injecting <style> text.
+var T = "74-constructable-stylesheets";
+setTimeout(function () { if (!window.RESULT) { check("timeout", "never finished", "done"); finish(T); } }, 6000);
+try {
+  var sheet = new CSSStyleSheet();
+  sheet.replaceSync("#a { margin-left: 7px } @layer x { #a { padding-left: 3px } }");
+  check("cssRules after replaceSync", sheet.cssRules.length, "2");
+  check("adoptedStyleSheets is array-like", Array.isArray(document.adoptedStyleSheets) || typeof document.adoptedStyleSheets.length === "number", "true");
+  document.adoptedStyleSheets = [sheet].concat(Array.prototype.slice.call(document.adoptedStyleSheets));
+  var a = document.getElementById("a");
+  check("adopted rule applies", getComputedStyle(a).marginLeft, "7px");
+  check("layer in adopted sheet", getComputedStyle(a).paddingLeft, "3px");
+  sheet.insertRule("#a { margin-top: 5px }", 0);
+  check("insertRule reflected", getComputedStyle(a).marginTop, "5px");
+  var root = document.getElementById("host").attachShadow({ mode: "open" });
+  root.innerHTML = "<span id=s>s</span>";
+  var s2 = new CSSStyleSheet({ media: "screen" });
+  s2.replaceSync("#s { margin-left: 11px }");
+  root.adoptedStyleSheets = [s2];
+  check("shadow adopted applies", getComputedStyle(root.getElementById("s")).marginLeft, "11px");
+  check("media option", s2.media.mediaText, "screen");
+  try { document.adoptedStyleSheets = [document.getElementById("st").sheet]; check("non-constructed rejected", "no throw", "NotAllowedError"); }
+  catch (e) { check("non-constructed rejected", e.name, "NotAllowedError"); }
+  sheet.replace("#a { margin-left: 9px }").then(function (r) {
+    check("replace resolves with sheet", r === sheet, "true");
+    check("replace applied", getComputedStyle(a).marginLeft, "9px");
+    document.adoptedStyleSheets = [];
+    check("removal unapplies", getComputedStyle(a).marginLeft, "0px");
+    finish(T);
+  }, function (e) { check("replace", String(e), "resolved"); finish(T); });
+} catch (e) { check("constructable stylesheets", String(e), "no throw"); finish(T); }
+</script>

@@ -1,0 +1,21 @@
+<!doctype html><script src="_check.js"></script>
+<script>
+// BroadcastChannel (same-origin messaging between browsing contexts); GitHub's modern-browser check requires it.
+var T = "75-broadcastchannel";
+setTimeout(function () { if (!window.RESULT) { check("timeout", "message never delivered", "delivered"); finish(T); } }, 6000);
+try {
+  var a = new BroadcastChannel("gh"), b = new BroadcastChannel("gh"), c = new BroadcastChannel("other"), self = 0, other = 0;
+  check("name", a.name, "gh");
+  a.onmessage = function () { self++; };
+  c.onmessage = function () { other++; };
+  b.onmessage = function (e) {
+    check("data cloned", JSON.stringify(e.data), JSON.stringify({ x: [1, 2], s: "hi" }));
+    check("event type", e instanceof MessageEvent, "true");
+    a.close();
+    try { a.postMessage(1); check("post after close", "no throw", "InvalidStateError"); }
+    catch (err) { check("post after close", err.name, "InvalidStateError"); }
+    setTimeout(function () { check("sender does not receive", self, "0"); check("other channel name", other, "0"); finish(T); }, 100);
+  };
+  a.postMessage({ x: [1, 2], s: "hi" });
+} catch (e) { check("BroadcastChannel", String(e), "no throw"); finish(T); }
+</script>

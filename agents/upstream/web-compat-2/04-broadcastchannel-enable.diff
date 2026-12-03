@@ -1,0 +1,13 @@
+diff --git a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+index be96db587c1b6..febcd6ef09126 100644
+--- a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
++++ b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+@@ -96,7 +96,7 @@ BroadcastChannelEnabled:
+     WebKitLegacy:
+       default: false
+     WebKit:
+-      default: false
++      default: true
+     WebCore:
+       default: false
+ 

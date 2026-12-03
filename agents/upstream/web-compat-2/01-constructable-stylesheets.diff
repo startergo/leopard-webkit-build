@@ -1,0 +1,675 @@
+diff --git a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+index 25bacd852a81d..7af1ee8248432 100644
+--- a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
++++ b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+@@ -519,6 +519,18 @@ CompressionStreamEnabled:
+     WebCore:
+       default: false
+ 
++ConstructableStylesheetsEnabled:
++  type: bool
++  humanReadableName: "Constructable Stylesheets"
++  humanReadableDescription: "Enable Constructable Stylesheets"
++  defaultValue:
++    WebKitLegacy:
++      default: false
++    WebKit:
++      default: false
++    WebCore:
++      default: false
++
+ ContactPickerAPIEnabled:
+   type: bool
+   humanReadableName: "Contact Picker API"
+diff --git a/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm b/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
+index bfd30ea86b9e4..dff2df01e5b88 100644
+--- a/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
++++ b/Source/WebCore/bindings/scripts/CodeGeneratorJS.pm
+@@ -2855,7 +2855,6 @@ sub GenerateHeader
+     my $interfaceName = $interface->type->name;
+     my $className = "JS$interfaceName";
+     my %structureFlags = ();
+-
+     my $hasParent = $interface->parentType || $interface->extendedAttributes->{JSLegacyParent};
+     my $parentClassName = GetParentClassName($interface);
+     my $needsVisitChildren = InstanceNeedsVisitChildren($interface);
+diff --git a/Source/WebCore/css/CSSStyleSheet.cpp b/Source/WebCore/css/CSSStyleSheet.cpp
+index e0e71514b148a..0374f25162fb6 100644
+--- a/Source/WebCore/css/CSSStyleSheet.cpp
++++ b/Source/WebCore/css/CSSStyleSheet.cpp
+@@ -1,6 +1,6 @@
+ /*
+  * (C) 1999-2003 Lars Knoll (knoll@kde.org)
+- * Copyright (C) 2004, 2006, 2007, 2012, 2013 Apple Inc. All rights reserved.
++ * Copyright (C) 2004-2022 Apple Inc. All rights reserved.
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+@@ -28,12 +28,15 @@
+ #include "Document.h"
+ #include "HTMLLinkElement.h"
+ #include "HTMLStyleElement.h"
++#include "JSCSSStyleSheet.h"
++#include "JSDOMPromiseDeferred.h"
+ #include "Logging.h"
+ #include "MediaList.h"
+ #include "Node.h"
+ #include "SVGElementTypeHelpers.h"
+ #include "SVGStyleElement.h"
+ #include "SecurityOrigin.h"
++#include "ShadowRoot.h"
+ #include "StyleResolver.h"
+ #include "StyleRule.h"
+ #include "StyleScope.h"
+@@ -88,6 +91,22 @@ Ref<CSSStyleSheet> CSSStyleSheet::createInline(Ref<StyleSheetContents>&& sheet,
+     return adoptRef(*new CSSStyleSheet(WTFMove(sheet), owner, startPosition, true, true));
+ }
+ 
++ExceptionOr<Ref<CSSStyleSheet>> CSSStyleSheet::create(Document& document, Init&& init)
++{
++    URL baseURL;
++    if (init.baseURL.isNull())
++        baseURL = document.baseURL();
++    else {
++        baseURL = document.completeURL(init.baseURL);
++        if (!baseURL.isValid())
++            return Exception { NotAllowedError, "Base URL is invalid"_s };
++    }
++
++    CSSParserContext parserContext(document, baseURL);
++    parserContext.shouldIgnoreImportRules = true;
++    return adoptRef(*new CSSStyleSheet(StyleSheetContents::create(parserContext), document, WTFMove(init)));
++}
++
+ CSSStyleSheet::CSSStyleSheet(Ref<StyleSheetContents>&& contents, CSSImportRule* ownerRule)
+     : m_contents(WTFMove(contents))
+     , m_ownerRule(ownerRule)
+@@ -110,6 +129,24 @@ CSSStyleSheet::CSSStyleSheet(Ref<StyleSheetContents>&& contents, Node& ownerNode
+     m_contents->registerClient(this);
+ }
+ 
++// https://w3c.github.io/csswg-drafts/cssom-1/#dom-cssstylesheet-cssstylesheet
++CSSStyleSheet::CSSStyleSheet(Ref<StyleSheetContents>&& contents, Document& document, Init&& options)
++    : m_contents(WTFMove(contents))
++    , m_isDisabled(options.disabled)
++    , m_wasConstructedByJS(true)
++    , m_isOriginClean(true)
++    , m_constructorDocument(document)
++{
++    m_contents->registerClient(this);
++
++    WTF::switchOn(WTFMove(options.media), [this](RefPtr<MediaList>&& mediaList) {
++        if (auto* queries = mediaList->queries())
++            setMediaQueries(*queries);
++    }, [this](String&& mediaString) {
++        setMediaQueries(MediaQuerySet::create(WTFMove(mediaString)));
++    });
++}
++
+ CSSStyleSheet::~CSSStyleSheet()
+ {
+     // For style rules outside the document, .parentStyleSheet can become null even if the style rule
+@@ -165,36 +202,45 @@ void CSSStyleSheet::didMutateRules(RuleMutationType mutationType, WhetherContent
+     ASSERT(m_contents->isMutable());
+     ASSERT(m_contents->hasOneClient());
+ 
+-    auto* scope = styleScope();
+-    if (!scope)
+-        return;
+-
+-    if (mutationType == RuleInsertion && !contentsWereClonedForMutation && !scope->activeStyleSheetsContains(this)) {
+-        if (insertedKeyframesRule) {
+-            if (auto* resolver = scope->resolverIfExists())
+-                resolver->addKeyframeStyle(*insertedKeyframesRule);
++    forEachStyleScope([&](Style::Scope& scope) {
++        if ((mutationType == RuleInsertion || mutationType == RuleReplace) && !contentsWereClonedForMutation && !scope.activeStyleSheetsContains(this)) {
++            if (insertedKeyframesRule) {
++                if (auto* resolver = scope.resolverIfExists())
++                    resolver->addKeyframeStyle(*insertedKeyframesRule);
++                return;
++            }
++            scope.didChangeActiveStyleSheetCandidates();
+             return;
+         }
+-        scope->didChangeActiveStyleSheetCandidates();
+-        return;
+-    }
+ 
+-    if (mutationType == KeyframesRuleMutation) {
+-        if (auto* ownerDocument = this->ownerDocument())
+-            ownerDocument->keyframesRuleDidChange(modifiedKeyframesRuleName);
+-    }
++        if (mutationType == KeyframesRuleMutation) {
++            if (auto* ownerDocument = this->ownerDocument())
++                ownerDocument->keyframesRuleDidChange(modifiedKeyframesRuleName);
++        }
+ 
+-    scope->didChangeStyleSheetContents();
++        scope.didChangeStyleSheetContents();
+ 
+-    m_mutatedRules = true;
++        m_mutatedRules = true;
++    });
+ }
+ 
+ void CSSStyleSheet::didMutate()
+ {
+-    auto* scope = styleScope();
+-    if (!scope)
++    forEachStyleScope([](auto& scope) {
++        scope.didChangeStyleSheetContents();
++    });
++}
++
++void CSSStyleSheet::forEachStyleScope(const Function<void(Style::Scope&)>& apply)
++{
++    if (auto* scope = styleScope()) {
++        apply(*scope);
+         return;
+-    scope->didChangeStyleSheetContents();
++    }
++    for (auto& shadowRoot : m_adoptingShadowRoots)
++        apply(shadowRoot.styleScope());
++    for (auto& document : m_adoptingDocuments)
++        apply(document.styleScope());
+ }
+ 
+ void CSSStyleSheet::clearOwnerNode()
+@@ -222,8 +268,9 @@ void CSSStyleSheet::setDisabled(bool disabled)
+         return;
+     m_isDisabled = disabled;
+ 
+-    if (auto* scope = styleScope())
+-        scope->didChangeActiveStyleSheetCandidates();
++    forEachStyleScope([](auto& scope) {
++        scope.didChangeActiveStyleSheetCandidates();
++    });
+ }
+ 
+ void CSSStyleSheet::setMediaQueries(Ref<MediaQuerySet>&& mediaQueries)
+@@ -281,6 +328,9 @@ ExceptionOr<unsigned> CSSStyleSheet::insertRule(const String& ruleString, unsign
+     if (!rule)
+         return Exception { SyntaxError };
+ 
++    if (m_wasConstructedByJS && rule->isImportRule())
++        return Exception { SyntaxError, "Cannot inserted an @import rule in a constructed CSSStyleSheet object"_s };
++
+     RuleMutationScope mutationScope(this, RuleInsertion, dynamicDowncast<StyleRuleKeyframes>(*rule));
+ 
+     bool success = m_contents.get().wrapperInsertRule(rule.releaseNonNull(), index);
+@@ -406,6 +456,62 @@ String CSSStyleSheet::debugDescription() const
+     return makeString("CSSStyleSheet "_s, "0x"_s, hex(reinterpret_cast<uintptr_t>(this), Lowercase), ' ', href());
+ }
+ 
++// https://w3c.github.io/csswg-drafts/cssom-1/#dom-cssstylesheet-replace
++void CSSStyleSheet::replace(String&& text, Ref<DeferredPromise>&& promise)
++{
++    auto result = replaceSync(WTFMove(text));
++    if (result.hasException())
++        promise->reject(result.releaseException());
++    promise->resolve<IDLInterface<CSSStyleSheet>>(*this);
++}
++
++// https://w3c.github.io/csswg-drafts/cssom-1/#dom-cssstylesheet-replacesync
++ExceptionOr<void> CSSStyleSheet::replaceSync(String&& text)
++{
++    if (!m_wasConstructedByJS)
++        return Exception { NotAllowedError, "This CSSStyleSheet object was not constructed by JavaScript"_s };
++
++    RuleMutationScope mutationScope(this, RuleReplace);
++    m_contents->clearRules();
++    for (auto& childRuleWrapper : m_childRuleCSSOMWrappers)
++        childRuleWrapper->setParentStyleSheet(nullptr);
++    m_childRuleCSSOMWrappers.clear();
++
++    m_contents->parseString(WTFMove(text));
++    return { };
++}
++
++Document* CSSStyleSheet::constructorDocument() const
++{
++    return m_constructorDocument.get();
++}
++
++void CSSStyleSheet::addAdoptingTreeScope(TreeScope& treeScope)
++{
++    if (auto* shadowRoot = dynamicDowncast<ShadowRoot>(treeScope.rootNode())) {
++        m_adoptingShadowRoots.add(*shadowRoot);
++        shadowRoot->styleScope().didChangeActiveStyleSheetCandidates();
++    } else {
++        auto& document = downcast<Document>(treeScope.rootNode());
++        m_adoptingDocuments.add(document);
++        document.styleScope().didChangeActiveStyleSheetCandidates();
++    }
++}
++
++void CSSStyleSheet::removeAdoptingTreeScope(TreeScope& treeScope, IsTreeScopeBeingDestroyed isTreeScopeBeingDestroyed)
++{
++    if (auto* shadowRoot = dynamicDowncast<ShadowRoot>(treeScope.rootNode())) {
++        m_adoptingShadowRoots.remove(*shadowRoot);
++        if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
++            shadowRoot->styleScope().didChangeStyleSheetContents();
++    } else {
++        auto& document = downcast<Document>(treeScope.rootNode());
++        m_adoptingDocuments.remove(document);
++        if (isTreeScopeBeingDestroyed == IsTreeScopeBeingDestroyed::No)
++            document.styleScope().didChangeStyleSheetContents();
++    }
++}
++
+ CSSStyleSheet::RuleMutationScope::RuleMutationScope(CSSStyleSheet* sheet, RuleMutationType mutationType, StyleRuleKeyframes* insertedKeyframesRule)
+     : m_styleSheet(sheet)
+     , m_mutationType(mutationType)
+diff --git a/Source/WebCore/css/CSSStyleSheet.h b/Source/WebCore/css/CSSStyleSheet.h
+index 1c47f2120b335..72ca5d729c6cc 100644
+--- a/Source/WebCore/css/CSSStyleSheet.h
++++ b/Source/WebCore/css/CSSStyleSheet.h
+@@ -1,6 +1,6 @@
+ /*
+  * (C) 1999-2003 Lars Knoll (knoll@kde.org)
+- * Copyright (C) 2004, 2006, 2007, 2008, 2009, 2010, 2012, 2013 Apple Inc. All rights reserved.
++ * Copyright (C) 2004-2022 Apple Inc. All rights reserved.
+  *
+  * This library is free software; you can redistribute it and/or
+  * modify it under the terms of the GNU Library General Public
+@@ -23,10 +23,13 @@
+ #include "CSSRuleList.h"
+ #include "CommonAtomStrings.h"
+ #include "ExceptionOr.h"
++#include "MediaList.h"
+ #include "StyleSheet.h"
+ #include <memory>
++#include <variant>
+ #include <wtf/Noncopyable.h>
+ #include <wtf/TypeCasts.h>
++#include <wtf/WeakHashSet.h>
+ #include <wtf/WeakPtr.h>
+ #include <wtf/text/AtomStringHash.h>
+ #include <wtf/text/TextPosition.h>
+@@ -38,12 +41,15 @@ class CSSParser;
+ class CSSRule;
+ class CSSStyleSheet;
+ class CachedCSSStyleSheet;
++class DeferredPromise;
+ class Document;
+ class Element;
+ class WeakPtrImplWithEventTargetData;
+ class MediaQuerySet;
++class ShadowRoot;
+ class StyleRuleKeyframes;
+ class StyleSheetContents;
++class TreeScope;
+ 
+ namespace Style {
+ class Scope;
+@@ -51,9 +57,15 @@ class Scope;
+ 
+ class CSSStyleSheet final : public StyleSheet {
+ public:
++    struct Init {
++        String baseURL;
++        std::variant<RefPtr<MediaList>, String> media { emptyString() };
++        bool disabled { false };
++    };
+     static Ref<CSSStyleSheet> create(Ref<StyleSheetContents>&&, CSSImportRule* ownerRule = 0);
+     static Ref<CSSStyleSheet> create(Ref<StyleSheetContents>&&, Node& ownerNode, const std::optional<bool>& isOriginClean = std::nullopt);
+     static Ref<CSSStyleSheet> createInline(Ref<StyleSheetContents>&&, Element& owner, const TextPosition& startPosition);
++    static ExceptionOr<Ref<CSSStyleSheet>> create(Document&, Init&&);
+ 
+     virtual ~CSSStyleSheet();
+ 
+@@ -75,6 +87,12 @@ class CSSStyleSheet final : public StyleSheet {
+     WEBCORE_EXPORT ExceptionOr<int> addRule(const String& selector, const String& style, std::optional<unsigned> index);
+     ExceptionOr<void> removeRule(unsigned index) { return deleteRule(index); }
+ 
++    void replace(String&&, Ref<DeferredPromise>&&);
++    ExceptionOr<void> replaceSync(String&&);
++
++    bool wasConstructedByJS() const { return m_wasConstructedByJS; }
++    Document* constructorDocument() const;
++
+     // For CSSRuleList.
+     unsigned length() const;
+     CSSRule* item(unsigned index);
+@@ -86,6 +104,10 @@ class CSSStyleSheet final : public StyleSheet {
+ 
+     void clearOwnerRule() { m_ownerRule = nullptr; }
+ 
++    enum class IsTreeScopeBeingDestroyed : bool { No, Yes };
++    void removeAdoptingTreeScope(TreeScope&, IsTreeScopeBeingDestroyed);
++    void addAdoptingTreeScope(TreeScope&);
++
+     Document* ownerDocument() const;
+     CSSStyleSheet& rootStyleSheet();
+     const CSSStyleSheet& rootStyleSheet() const;
+@@ -98,7 +120,7 @@ class CSSStyleSheet final : public StyleSheet {
+     bool hadRulesMutation() const { return m_mutatedRules; }
+     void clearHadRulesMutation() { m_mutatedRules = false; }
+ 
+-    enum RuleMutationType { OtherMutation, RuleInsertion, KeyframesRuleMutation };
++    enum RuleMutationType { OtherMutation, RuleInsertion, KeyframesRuleMutation, RuleReplace };
+     enum WhetherContentsWereClonedForMutation { ContentsWereNotClonedForMutation = 0, ContentsWereClonedForMutation };
+ 
+     class RuleMutationScope {
+@@ -139,6 +161,9 @@ class CSSStyleSheet final : public StyleSheet {
+     CSSStyleSheet(Ref<StyleSheetContents>&&, CSSImportRule* ownerRule);
+     CSSStyleSheet(Ref<StyleSheetContents>&&, Node* ownerNode, const TextPosition& startPosition, bool isInlineStylesheet);
+     CSSStyleSheet(Ref<StyleSheetContents>&&, Node& ownerNode, const TextPosition& startPosition, bool isInlineStylesheet, const std::optional<bool>&);
++    CSSStyleSheet(Ref<StyleSheetContents>&&, Document&, Init&&);
++
++    void forEachStyleScope(const Function<void(Style::Scope&)>&);
+ 
+     bool isCSSStyleSheet() const final { return true; }
+     String type() const final { return cssContentTypeAtom(); }
+@@ -147,10 +172,14 @@ class CSSStyleSheet final : public StyleSheet {
+     bool m_isInlineStylesheet { false };
+     bool m_isDisabled { false };
+     bool m_mutatedRules { false };
++    bool m_wasConstructedByJS { false }; // constructed flag in the spec.
+     std::optional<bool> m_isOriginClean;
+     String m_title;
+     RefPtr<MediaQuerySet> m_mediaQueries;
+     WeakPtr<Style::Scope> m_styleScope;
++    WeakPtr<Document, WeakPtrImplWithEventTargetData> m_constructorDocument;
++    WeakHashSet<ShadowRoot, WeakPtrImplWithEventTargetData> m_adoptingShadowRoots;
++    WeakHashSet<Document, WeakPtrImplWithEventTargetData> m_adoptingDocuments;
+ 
+     WeakPtr<Node, WeakPtrImplWithEventTargetData> m_ownerNode;
+     WeakPtr<CSSImportRule> m_ownerRule;
+diff --git a/Source/WebCore/css/CSSStyleSheet.idl b/Source/WebCore/css/CSSStyleSheet.idl
+index 9f90ef88d0aea..62c2012d3e2c6 100644
+--- a/Source/WebCore/css/CSSStyleSheet.idl
++++ b/Source/WebCore/css/CSSStyleSheet.idl
+@@ -1,5 +1,5 @@
+ /*
+- * Copyright (C) 2006-2020 Apple Inc. All rights reserved.
++ * Copyright (C) 2006-2022 Apple Inc. All rights reserved.
+  * Copyright (C) 2006 Samuel Weinig <sam.weinig@gmail.com>
+  *
+  * This library is free software; you can redistribute it and/or
+@@ -19,8 +19,11 @@
+  */
+ 
+ [
+-    Exposed=Window
++    Exposed=Window,
++    JSGenerateToNativeObject
+ ] interface CSSStyleSheet : StyleSheet {
++    [EnabledBySetting=ConstructableStylesheetsEnabled, CallWith=CurrentDocument] constructor(optional CSSStyleSheetInit options = {});
++
+     readonly attribute CSSRule ownerRule;
+     [ImplementedAs=cssRulesForBindings] readonly attribute CSSRuleList cssRules;
+     unsigned long insertRule(DOMString rule, optional unsigned long index = 0);
+@@ -29,4 +32,13 @@
+     readonly attribute CSSRuleList rules;
+     long addRule(optional DOMString selector = "undefined", optional DOMString style = "undefined", optional unsigned long index);
+     undefined removeRule(optional unsigned long index = 0);
++
++    [EnabledBySetting=ConstructableStylesheetsEnabled] Promise<CSSStyleSheet> replace(USVString text);
++    [EnabledBySetting=ConstructableStylesheetsEnabled] undefined replaceSync(USVString text);
++};
++
++dictionary CSSStyleSheetInit {
++    DOMString baseURL = null;
++    (MediaList or DOMString) media = "";
++    boolean disabled = false;
+ };
+diff --git a/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl b/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
+index 2d21f24318bb8..2ba8fb3dad3bf 100644
+--- a/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
++++ b/Source/WebCore/css/DocumentOrShadowRoot+CSSOM.idl
+@@ -1,5 +1,5 @@
+ /*
+- * Copyright (C) 2020 Apple Inc. All rights reserved.
++ * Copyright (C) 2020-2022 Apple Inc. All rights reserved.
+  *
+  * Redistribution and use in source and binary forms, with or without
+  * modification, are permitted provided that the following conditions
+@@ -26,5 +26,9 @@
+ // https://drafts.csswg.org/cssom/#extensions-to-the-document-or-shadow-root-interface
+ partial interface mixin DocumentOrShadowRoot {
+     [SameObject] readonly attribute StyleSheetList styleSheets;
++
++    // FIXME: This should use an ObservableArray<CSSStyleSheet> but we don't support this yet.
++    // https://bugs.webkit.org/show_bug.cgi?id=245689
++    [EnabledBySetting=ConstructableStylesheetsEnabled] attribute FrozenArray<CSSStyleSheet> adoptedStyleSheets;
+ };
+ 
+diff --git a/Source/WebCore/css/MediaList.h b/Source/WebCore/css/MediaList.h
+index af3bb3494710c..bae9cde47c0a1 100644
+--- a/Source/WebCore/css/MediaList.h
++++ b/Source/WebCore/css/MediaList.h
+@@ -96,6 +96,7 @@ class MediaList final : public RefCounted<MediaList> {
+     void clearParentStyleSheet() { ASSERT(m_parentStyleSheet); m_parentStyleSheet = nullptr; }
+     void clearParentRule() { ASSERT(m_parentRule); m_parentRule = nullptr; }
+     const MediaQuerySet* queries() const { return m_mediaQueries.get(); }
++    MediaQuerySet* queries() { return m_mediaQueries.get(); }
+ 
+     void reattach(MediaQuerySet*);
+ 
+diff --git a/Source/WebCore/css/parser/CSSParserContext.h b/Source/WebCore/css/parser/CSSParserContext.h
+index 39b33306fc2fc..b21b5ecce63d1 100644
+--- a/Source/WebCore/css/parser/CSSParserContext.h
++++ b/Source/WebCore/css/parser/CSSParserContext.h
+@@ -73,6 +73,7 @@ struct CSSParserContext {
+     bool gradientPremultipliedAlphaInterpolationEnabled { false };
+     bool gradientInterpolationColorSpacesEnabled { false };
+     bool subgridEnabled { false };
++    bool shouldIgnoreImportRules { false };
+ 
+     // Settings, those affecting properties.
+     CSSPropertySettings propertySettings;
+diff --git a/Source/WebCore/css/parser/CSSParserImpl.cpp b/Source/WebCore/css/parser/CSSParserImpl.cpp
+index a602d2b2a220a..bf75f16b90d9e 100644
+--- a/Source/WebCore/css/parser/CSSParserImpl.cpp
++++ b/Source/WebCore/css/parser/CSSParserImpl.cpp
+@@ -189,9 +189,11 @@ RefPtr<StyleRuleBase> CSSParserImpl::parseRule(const String& string, const CSSPa
+ void CSSParserImpl::parseStyleSheet(const String& string, const CSSParserContext& context, StyleSheetContents& styleSheet)
+ {
+     CSSParserImpl parser(context, string, &styleSheet, nullptr);
+-    bool firstRuleValid = parser.consumeRuleList(parser.tokenizer()->tokenRange(), TopLevelRuleList, [&styleSheet](RefPtr<StyleRuleBase> rule) {
++    bool firstRuleValid = parser.consumeRuleList(parser.tokenizer()->tokenRange(), TopLevelRuleList, [&styleSheet, shouldIgnoreImportRules = context.shouldIgnoreImportRules](RefPtr<StyleRuleBase> rule) {
+         if (rule->isCharsetRule())
+             return;
++        if (shouldIgnoreImportRules && rule->isImportRule())
++            return;
+         styleSheet.parserAppendRule(rule.releaseNonNull());
+     });
+     styleSheet.setHasSyntacticallyValidCSSHeader(firstRuleValid);
+diff --git a/Source/WebCore/dom/Node.cpp b/Source/WebCore/dom/Node.cpp
+index 6eeefc6940001..ea824f55ac151 100644
+--- a/Source/WebCore/dom/Node.cpp
++++ b/Source/WebCore/dom/Node.cpp
+@@ -2041,7 +2041,7 @@ inline void Node::moveShadowTreeToNewDocument(ShadowRoot& shadowRoot, Document&
+         node.moveNodeToNewDocument(oldDocument, newDocument);
+     }, [&oldDocument, &newDocument](ShadowRoot& innerShadowRoot) {
+         RELEASE_ASSERT_WITH_SECURITY_IMPLICATION(&innerShadowRoot.document() == &oldDocument);
+-        innerShadowRoot.moveShadowRootToNewDocument(newDocument);
++        innerShadowRoot.moveShadowRootToNewDocument(oldDocument, newDocument);
+         moveShadowTreeToNewDocument(innerShadowRoot, oldDocument, newDocument);
+     });
+ }
+diff --git a/Source/WebCore/dom/ShadowRoot.cpp b/Source/WebCore/dom/ShadowRoot.cpp
+index da3f7b9e50e14..e8fba094487e4 100644
+--- a/Source/WebCore/dom/ShadowRoot.cpp
++++ b/Source/WebCore/dom/ShadowRoot.cpp
+@@ -118,6 +118,8 @@ Node::InsertedIntoAncestorResult ShadowRoot::insertedIntoAncestor(InsertionType
+     DocumentFragment::insertedIntoAncestor(insertionType, parentOfInsertedTree);
+     if (insertionType.connectedToDocument)
+         document().didInsertInDocumentShadowRoot(*this);
++    if (!adoptedStyleSheets().isEmpty() && document().frame())
++        styleScope().didChangeActiveStyleSheetCandidates();
+     return InsertedIntoAncestorResult::Done;
+ }
+ 
+@@ -154,12 +156,16 @@ void ShadowRoot::childrenChanged(const ChildChange& childChange)
+ 
+ void ShadowRoot::moveShadowRootToNewParentScope(TreeScope& newScope, Document& newDocument)
+ {
++    auto& oldDocument = documentScope();
+     setParentTreeScope(newScope);
+-    moveShadowRootToNewDocument(newDocument);
++    moveShadowRootToNewDocument(oldDocument, newDocument);
+ }
+ 
+-void ShadowRoot::moveShadowRootToNewDocument(Document& newDocument)
++void ShadowRoot::moveShadowRootToNewDocument(Document& oldDocument, Document& newDocument)
+ {
++    if (oldDocument.templateDocumentHost() != &newDocument && newDocument.templateDocumentHost() != &oldDocument)
++        setAdoptedStyleSheets({ });
++
+     setDocumentScope(newDocument);
+     RELEASE_ASSERT_WITH_SECURITY_IMPLICATION(!parentTreeScope() || &parentTreeScope()->documentScope() == &newDocument);
+ 
+diff --git a/Source/WebCore/dom/ShadowRoot.h b/Source/WebCore/dom/ShadowRoot.h
+index 5995e4837da57..d746df14c6963 100644
+--- a/Source/WebCore/dom/ShadowRoot.h
++++ b/Source/WebCore/dom/ShadowRoot.h
+@@ -113,7 +113,7 @@ class ShadowRoot final : public DocumentFragment, public TreeScope {
+     const Vector<WeakPtr<Node, WeakPtrImplWithEventTargetData>>* assignedNodesForSlot(const HTMLSlotElement&);
+ 
+     void moveShadowRootToNewParentScope(TreeScope&, Document&);
+-    void moveShadowRootToNewDocument(Document&);
++    void moveShadowRootToNewDocument(Document& oldDocument, Document& newDocument);
+ 
+     using PartMappings = HashMap<AtomString, Vector<AtomString, 1>>;
+     const PartMappings& partMappings() const;
+diff --git a/Source/WebCore/dom/TreeScope.cpp b/Source/WebCore/dom/TreeScope.cpp
+index 40d30f01e4470..f7f4a4da47b36 100644
+--- a/Source/WebCore/dom/TreeScope.cpp
++++ b/Source/WebCore/dom/TreeScope.cpp
+@@ -28,6 +28,7 @@
+ #include "TreeScope.h"
+ 
+ #include "Attr.h"
++#include "CSSStyleSheet.h"
+ #include "DOMWindow.h"
+ #include "ElementIterator.h"
+ #include "FocusController.h"
+@@ -54,6 +55,7 @@ namespace WebCore {
+ 
+ struct SameSizeAsTreeScope {
+     void* pointers[10];
++    Vector<void*> vector;
+ };
+ 
+ static_assert(sizeof(TreeScope) == sizeof(SameSizeAsTreeScope), "treescope should stay small");
+@@ -78,7 +80,11 @@ TreeScope::TreeScope(Document& document)
+     document.setTreeScope(*this);
+ }
+ 
+-TreeScope::~TreeScope() = default;
++TreeScope::~TreeScope()
++{
++    for (auto& sheet : m_adoptedStyleSheets)
++        sheet->removeAdoptingTreeScope(*this, CSSStyleSheet::IsTreeScopeBeingDestroyed::Yes);
++}
+ 
+ void TreeScope::destroyTreeScopeData()
+ {
+@@ -545,4 +551,23 @@ RadioButtonGroups& TreeScope::radioButtonGroups()
+     return *m_radioButtonGroups;
+ }
+ 
++const Vector<RefPtr<CSSStyleSheet>>& TreeScope::adoptedStyleSheets() const
++{
++    return m_adoptedStyleSheets;
++}
++
++ExceptionOr<void> TreeScope::setAdoptedStyleSheets(Vector<RefPtr<CSSStyleSheet>>&& sheets)
++{
++    for (auto& sheet : sheets) {
++        if (!sheet->wasConstructedByJS() || sheet->constructorDocument() != &documentScope())
++            return Exception { NotAllowedError, "Sheet needs to be constructed by JavaScript and its constructor document must match"_s };
++    }
++    for (auto& sheet : m_adoptedStyleSheets)
++        sheet->removeAdoptingTreeScope(*this, CSSStyleSheet::IsTreeScopeBeingDestroyed::No);
++    m_adoptedStyleSheets = WTFMove(sheets);
++    for (auto& sheet : m_adoptedStyleSheets)
++        sheet->addAdoptingTreeScope(*this);
++    return { };
++}
++
+ } // namespace WebCore
+diff --git a/Source/WebCore/dom/TreeScope.h b/Source/WebCore/dom/TreeScope.h
+index d846994b3af93..2050126b8e55b 100644
+--- a/Source/WebCore/dom/TreeScope.h
++++ b/Source/WebCore/dom/TreeScope.h
+@@ -34,6 +34,7 @@
+ 
+ namespace WebCore {
+ 
++class CSSStyleSheet;
+ class ContainerNode;
+ class Document;
+ class Element;
+@@ -112,6 +113,9 @@ class TreeScope {
+ 
+     RadioButtonGroups& radioButtonGroups();
+ 
++    const Vector<RefPtr<CSSStyleSheet>>& adoptedStyleSheets() const;
++    ExceptionOr<void> setAdoptedStyleSheets(Vector<RefPtr<CSSStyleSheet>>&&);
++
+ protected:
+     TreeScope(ShadowRoot&, Document&);
+     explicit TreeScope(Document&);
+@@ -140,6 +144,7 @@ class TreeScope {
+     std::unique_ptr<IdTargetObserverRegistry> m_idTargetObserverRegistry;
+     
+     std::unique_ptr<RadioButtonGroups> m_radioButtonGroups;
++    Vector<RefPtr<CSSStyleSheet>> m_adoptedStyleSheets;
+ };
+ 
+ inline bool TreeScope::hasElementWithId(const AtomStringImpl& id) const
+diff --git a/Source/WebCore/style/StyleScope.cpp b/Source/WebCore/style/StyleScope.cpp
+index 9205e4607b951..505ada4d90c1d 100644
+--- a/Source/WebCore/style/StyleScope.cpp
++++ b/Source/WebCore/style/StyleScope.cpp
+@@ -433,6 +433,20 @@ auto Scope::collectActiveStyleSheets() -> ActiveStyleSheetCollection
+         if (sheet)
+             sheets.append(WTFMove(sheet));
+     }
++
++    auto canActivateAdoptedStyleSheet = [&](auto& sheet) {
++        if (sheet.disabled())
++            return false;
++        return sheet.title().isEmpty() || sheet.title() == m_preferredStylesheetSetName;
++    };
++
++    for (auto& adoptedStyleSheet : treeScope().adoptedStyleSheets()) {
++        if (!canActivateAdoptedStyleSheet(*adoptedStyleSheet))
++            continue;
++        styleSheetsForStyleSheetsList.append(adoptedStyleSheet);
++        sheets.append(adoptedStyleSheet);
++    }
++
+     return { WTFMove(sheets), WTFMove(styleSheetsForStyleSheetsList) };
+ }
+ 
+@@ -652,6 +666,13 @@ void Scope::clearPendingUpdate()
+     m_pendingUpdate = { };
+ }
+ 
++TreeScope& Scope::treeScope()
++{
++    if (m_shadowRoot)
++        return *m_shadowRoot;
++    return m_document;
++}
++
+ void Scope::scheduleUpdate(UpdateType update)
+ {
+     if (update == UpdateType::ContentsOrInterpretation) {
+diff --git a/Source/WebCore/style/StyleScope.h b/Source/WebCore/style/StyleScope.h
+index 39b81bc2430fe..65686a684c437 100644
+--- a/Source/WebCore/style/StyleScope.h
++++ b/Source/WebCore/style/StyleScope.h
+@@ -186,6 +186,8 @@ class Scope : public CanMakeWeakPtr<Scope> {
+     void pendingUpdateTimerFired();
+     void clearPendingUpdate();
+ 
++    TreeScope& treeScope();
++
+     Document& m_document;
+     ShadowRoot* m_shadowRoot { nullptr };
+ 
