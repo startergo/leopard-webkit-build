@@ -5,8 +5,16 @@
 // (default: a JSON summary of stylesheets/rules/errors) and prints the result to stdout.
 // WEBPROBE_SNAP=<file.png>: after evaluating, also render the view (software path, cacheDisplayInRect) to a PNG.
 // WEBPROBE_SCROLL=<y>: scroll the page to y before the snapshot.
+// WEBPROBE_PRELUDE=<file.js>: inject this script at document start into every frame of the real page (user script,
+//   page world) - e.g. to install window.onerror / unhandledrejection collectors before any site script runs.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
+@interface WebScriptWorld : NSObject
++ (WebScriptWorld *)standardWorld;
+@end
+@interface WebView (WebProbePrivate)
++ (void)_addUserScriptToGroup:(NSString *)groupName world:(WebScriptWorld *)world source:(NSString *)source url:(NSURL *)url whitelist:(NSArray *)whitelist blacklist:(NSArray *)blacklist injectionTime:(int)injectionTime injectedFrames:(int)injectedFrames;
+@end
 static BOOL gDone = NO;
 @interface Probe : NSObject @end
 @implementation Probe
@@ -25,7 +33,12 @@ int main(int argc, char **argv) {
       @"(function(){var s=document.styleSheets,r=0,list=[];for(var i=0;i<s.length;i++){var n=0;try{n=s[i].cssRules?s[i].cssRules.length:-1}catch(e){n=-2}r+=n>0?n:0;list.push((s[i].href||'inline').split('/').pop()+':'+n)}return JSON.stringify({title:document.title,sheets:s.length,rules:r,list:list})})()";
     double timeout = argc > 3 ? atof(argv[3]) : 30;
     NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,1280,1024) styleMask:NSBorderlessWindowMask backing:NSBackingStoreBuffered defer:NO];
-    WebView *wv = [[WebView alloc] initWithFrame:NSMakeRect(0,0,1280,1024) frameName:nil groupName:nil];
+    const char *prelude = getenv("WEBPROBE_PRELUDE");
+    if (prelude) {
+      NSString *src = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:prelude] encoding:NSUTF8StringEncoding error:nil];
+      if (src) [WebView _addUserScriptToGroup:@"webprobe" world:[WebScriptWorld standardWorld] source:src url:nil whitelist:nil blacklist:nil injectionTime:0 /* WebInjectAtDocumentStart */ injectedFrames:0 /* WebInjectInAllFrames */];
+    }
+    WebView *wv = [[WebView alloc] initWithFrame:NSMakeRect(0,0,1280,1024) frameName:nil groupName:@"webprobe"];
     [w setContentView:wv];
     Probe *p = [[Probe alloc] init]; [wv setFrameLoadDelegate:p]; [wv setUIDelegate:p];
     [[wv mainFrame] loadRequest:[NSURLRequest requestWithURL:url]];
