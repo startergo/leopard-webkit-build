@@ -1,0 +1,39 @@
+<!doctype html><script src="_check.js"></script>
+<div id="p"><b>old</b>text</div>
+<script>
+// APIs GitHub's bundle requires (its "modern browser" check + console errors on 610):
+// Element.replaceChildren, crypto.randomUUID, reportError, performance.clearResourceTimings, isSecureContext.
+var T = "73-github-apis";
+var p = document.getElementById("p"), recs = [];
+new MutationObserver(function (l) { recs = recs.concat(l); }).observe(p, { childList: true });
+check("replaceChildren in Element.prototype", "replaceChildren" in Element.prototype, "true");
+try {
+  var s = document.createElement("i"); s.textContent = "x";
+  p.replaceChildren(s, "y");
+  check("replaceChildren result", p.innerHTML, "<i>x</i>y");
+  p.replaceChildren();
+  check("replaceChildren() empties", p.childNodes.length, "0");
+  var f = document.createDocumentFragment(); f.appendChild(document.createElement("u"));
+  document.createDocumentFragment().replaceChildren(f);
+  check("fragment drained", f.childNodes.length, "0");
+  try { p.replaceChildren(document.documentElement); check("hierarchy error", "no throw", "HierarchyRequestError"); }
+  catch (e) { check("hierarchy error", e.name, "HierarchyRequestError"); }
+  check("old children survive failed call", p.childNodes.length, "0");
+} catch (e) { check("replaceChildren", String(e), "no throw"); }
+var u1 = crypto.randomUUID && crypto.randomUUID(), u2 = crypto.randomUUID && crypto.randomUUID();
+check("randomUUID v4 format", /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(u1), "true");
+check("randomUUID unique", u1 !== u2, "true");
+var seen = null, ev = null;
+window.addEventListener("error", function (e) { ev = e; seen = e.error; e.preventDefault(); });
+var err = new TypeError("boom");
+try { reportError(err); check("reportError dispatches error event", seen === err, "true"); check("event message", ev && /boom/.test(ev.message), "true"); }
+catch (e) { check("reportError", String(e), "no throw"); }
+check("clearResourceTimings", typeof performance.clearResourceTimings, "function");
+check("isSecureContext", typeof isSecureContext, "boolean");
+setTimeout(function () {
+  check("resource entries", performance.getEntriesByType("resource").length > 0, "true");
+  check("supportedEntryTypes has resource", (PerformanceObserver.supportedEntryTypes || []).indexOf("resource") >= 0, "true");
+  check("mutation records", recs.length >= 2, "true");
+  finish(T);
+}, 300);
+</script>
