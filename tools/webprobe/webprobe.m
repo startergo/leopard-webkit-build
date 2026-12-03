@@ -21,6 +21,10 @@ static BOOL gDone = NO;
 - (void)webView:(WebView *)s didFinishLoadForFrame:(WebFrame *)f { if (f == [s mainFrame]) gDone = YES; }
 - (void)webView:(WebView *)s didFailLoadWithError:(NSError *)e forFrame:(WebFrame *)f { if (f == [s mainFrame]) { fprintf(stderr, "load failed: %s\n", [[e description] UTF8String]); gDone = YES; } }
 - (void)webView:(WebView *)s didFailProvisionalLoadWithError:(NSError *)e forFrame:(WebFrame *)f { [self webView:s didFailLoadWithError:e forFrame:f]; }
+- (void)webView:(WebView *)s didStartProvisionalLoadForFrame:(WebFrame *)f { if (f == [s mainFrame] && getenv("WEBPROBE_NAVLOG")) fprintf(stderr, "navlog: provisional %s\n", [[[[[f provisionalDataSource] request] URL] absoluteString] UTF8String]); }
+- (void)webView:(WebView *)s didReceiveServerRedirectForProvisionalLoadForFrame:(WebFrame *)f { if (f == [s mainFrame] && getenv("WEBPROBE_NAVLOG")) fprintf(stderr, "navlog: server redirect -> %s\n", [[[[[f provisionalDataSource] request] URL] absoluteString] UTF8String]); }
+- (void)webView:(WebView *)s willPerformClientRedirectToURL:(NSURL *)u delay:(NSTimeInterval)d fireDate:(NSDate *)fd forFrame:(WebFrame *)f { if (f == [s mainFrame] && getenv("WEBPROBE_NAVLOG")) fprintf(stderr, "navlog: client redirect -> %s (delay %.1f)\n", [[u absoluteString] UTF8String], d); }
+- (void)webView:(WebView *)s didCommitLoadForFrame:(WebFrame *)f { if (f == [s mainFrame] && getenv("WEBPROBE_NAVLOG")) fprintf(stderr, "navlog: commit %s\n", [[[[[f dataSource] request] URL] absoluteString] UTF8String]); }
 - (void)webView:(WebView *)s addMessageToConsole:(NSDictionary *)m { fprintf(stderr, "console: %s (line %s)\n", [[[m objectForKey:@"message"] description] UTF8String], [[[m objectForKey:@"lineNumber"] description] UTF8String]); }
 @end
 int main(int argc, char **argv) {
@@ -42,6 +46,8 @@ int main(int argc, char **argv) {
     [w setContentView:wv];
     // WEBPROBE_SAFARI_PREFS=1: page cache on (Safari enables the back/forward cache; WebView's default leaves it off).
     if (getenv("WEBPROBE_SAFARI_PREFS")) { WebPreferences *pr = [[WebPreferences alloc] initWithIdentifier:@"webprobe-safari"]; [pr setUsesPageCache:YES]; [wv setPreferences:pr]; [[wv backForwardList] setPageCacheSize:3]; [WebView _setCacheModel:WebCacheModelPrimaryWebBrowser]; }
+    if (getenv("WEBPROBE_UA")) [wv setCustomUserAgent:[NSString stringWithUTF8String:getenv("WEBPROBE_UA")]];
+    if (getenv("WEBPROBE_APPNAME")) [wv setApplicationNameForUserAgent:[NSString stringWithUTF8String:getenv("WEBPROBE_APPNAME")]];
     Probe *p = [[Probe alloc] init]; [wv setFrameLoadDelegate:p]; [wv setUIDelegate:p];
     // WEBPROBE_SHOW=1: put the window on screen (visibilityState=visible, rAF and animations run).
     if (getenv("WEBPROBE_SHOW")) { [w setLevel:NSFloatingWindowLevel]; [w orderFrontRegardless]; }
