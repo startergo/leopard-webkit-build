@@ -1,0 +1,464 @@
+diff --git a/Source/WebCore/css/CSSProperties.json b/Source/WebCore/css/CSSProperties.json
+index bc8e0ce97b16f..8968262e5ce53 100644
+--- a/Source/WebCore/css/CSSProperties.json
++++ b/Source/WebCore/css/CSSProperties.json
+@@ -92,6 +92,10 @@
+         "Indicates that this CSS property is color-related (populates",
+         "CSSProperty::isColorProperty().",
+         "",
++        "* fast-path-inherited:",
++        "Indicates that this CSS property can use the fast-path inheritance mechanism.",
++        "This generates code that disables the mechanism if the property is explicitly mutated.",
++        "",
+         "* logical-property-group:",
+         "Indicates that this CSS property belongs to a logical property group",
+         "(https://drafts.csswg.org/css-logical/#logical-property-group)",
+@@ -250,7 +254,8 @@
+             "codegen-properties": {
+                 "visited-link-color-support": true,
+                 "color-property": true,
+-                "high-priority": true
++                "high-priority": true,
++                "fast-path-inherited": true
+             },
+             "status": {
+                 "comment": "All the values from CSS Color Level 3 are supported, as well as the 8- and 4-digit forms of hex color, and the color() function."
+diff --git a/Source/WebCore/css/makeprop.pl b/Source/WebCore/css/makeprop.pl
+index feec7db4364fc..803ac0566d306 100755
+--- a/Source/WebCore/css/makeprop.pl
++++ b/Source/WebCore/css/makeprop.pl
+@@ -97,6 +97,7 @@
+     "conditional-converter" => 1,
+     "converter" => 1,
+     "custom" => 1,
++    "fast-path-inherited" => 1,
+     "fill-layer-property" => 1,
+     "font-property" => 1,
+     "getter" => 1,
+@@ -1337,6 +1338,10 @@ sub generateInitialValueSetter {
+     my $initialValue = ($isSVG ? "SVGRenderStyle" : "RenderStyle") . "::" . $initial . "()";
+     $setterContent .= $indent . "    " . generateSetValueStatement($name, $initialValue) . ";\n";
+   }
++  if (exists($propertiesWithStyleBuilderOptions{$name}{"fast-path-inherited"})) {
++    $setterContent .= $indent . "    builderState.style().setDisallowsFastPathInheritance();\n";
++  }
++
+   $setterContent .= $indent . "}\n";
+ 
+   return $setterContent;
+@@ -1380,6 +1385,9 @@ sub generateInheritValueSetter {
+     my $inheritedValue = $parentStyle . "." . ($isSVG ? "svgStyle()." : "") .  $getter . "()";
+     $setterContent .= $indent . "    " . generateSetValueStatement($name, "forwardInheritedValue(" . $inheritedValue . ")") . ";\n";
+   }
++  if (exists($propertiesWithStyleBuilderOptions{$name}{"fast-path-inherited"})) {
++    $setterContent .= $indent . "    builderState.style().setDisallowsFastPathInheritance();\n";
++  }
+   $setterContent .= $indent . "}\n";
+ 
+   return $setterContent;
+@@ -1445,6 +1453,9 @@ sub generateValueSetter {
+     }
+     $setterContent .= $indent . "    " . generateSetValueStatement($name, $convertedValue) . ";\n";
+   }
++  if (exists($propertiesWithStyleBuilderOptions{$name}{"fast-path-inherited"})) {
++    $setterContent .= $indent . "    builderState.style().setDisallowsFastPathInheritance();\n";
++  }
+   $setterContent .= $indent . "}\n";
+ 
+   return $setterContent;
+diff --git a/Source/WebCore/rendering/style/RenderStyle.cpp b/Source/WebCore/rendering/style/RenderStyle.cpp
+index 7e78a061aabcc..46a727f149857 100644
+--- a/Source/WebCore/rendering/style/RenderStyle.cpp
++++ b/Source/WebCore/rendering/style/RenderStyle.cpp
+@@ -207,6 +207,7 @@ RenderStyle::RenderStyle(CreateDefaultStyleTag)
+     m_nonInheritedFlags.hasExplicitlySetTextAlign = false;
+     m_nonInheritedFlags.hasViewportUnits = false;
+     m_nonInheritedFlags.hasExplicitlyInheritedProperties = false;
++    m_nonInheritedFlags.disallowsFastPathInheritance = false;
+     m_nonInheritedFlags.isUnique = false;
+     m_nonInheritedFlags.emptyState = false;
+     m_nonInheritedFlags.firstChildState = false;
+@@ -354,6 +355,21 @@ void RenderStyle::inheritFrom(const RenderStyle& inheritParent)
+         m_svgStyle.access().inheritFrom(inheritParent.m_svgStyle.get());
+ }
+ 
++void RenderStyle::fastPathInheritFrom(const RenderStyle& inheritParent)
++{
++    ASSERT(!disallowsFastPathInheritance());
++
++    if (m_inheritedData.ptr() == inheritParent.m_inheritedData.ptr())
++        return;
++
++    // FIXME: Use this mechanism for other properties too, like variables.
++    if (m_inheritedData->nonFastPathInheritedEqual(*inheritParent.m_inheritedData)) {
++        m_inheritedData = inheritParent.m_inheritedData;
++        return;
++    }
++    m_inheritedData.access().fastPathInheritFrom(*inheritParent.m_inheritedData);
++}
++
+ void RenderStyle::copyNonInheritedFrom(const RenderStyle& other)
+ {
+     m_boxData = other.m_boxData;
+@@ -455,6 +471,26 @@ bool RenderStyle::inheritedEqual(const RenderStyle& other) const
+         && m_rareInheritedData == other.m_rareInheritedData;
+ }
+ 
++bool RenderStyle::fastPathInheritedEqual(const RenderStyle& other) const
++{
++    if (m_inheritedData.ptr() == other.m_inheritedData.ptr())
++        return true;
++    return m_inheritedData->fastPathInheritedEqual(*other.m_inheritedData);
++}
++
++bool RenderStyle::nonFastPathInheritedEqual(const RenderStyle& other) const
++{
++    if (m_inheritedFlags != other.m_inheritedFlags)
++        return false;
++    if (m_inheritedData.ptr() != other.m_inheritedData.ptr() && !m_inheritedData->nonFastPathInheritedEqual(*other.m_inheritedData))
++        return false;
++    if (m_rareInheritedData != other.m_rareInheritedData)
++        return false;
++    if (m_svgStyle.ptr() != other.m_svgStyle.ptr() && !m_svgStyle->inheritedEqual(other.m_svgStyle))
++        return false;
++    return true;
++}
++
+ bool RenderStyle::descendantAffectingNonInheritedPropertiesEqual(const RenderStyle& other) const
+ {
+     if (m_rareNonInheritedData.ptr() == other.m_rareNonInheritedData.ptr())
+diff --git a/Source/WebCore/rendering/style/RenderStyle.h b/Source/WebCore/rendering/style/RenderStyle.h
+index bc8dc944ac33c..1a7886b42d166 100644
+--- a/Source/WebCore/rendering/style/RenderStyle.h
++++ b/Source/WebCore/rendering/style/RenderStyle.h
+@@ -165,7 +165,8 @@ class RenderStyle {
+     bool operator==(const RenderStyle&) const;
+     bool operator!=(const RenderStyle& other) const { return !(*this == other); }
+ 
+-    void inheritFrom(const RenderStyle& inheritParent);
++    void inheritFrom(const RenderStyle&);
++    void fastPathInheritFrom(const RenderStyle&);
+     void copyNonInheritedFrom(const RenderStyle&);
+     void copyContentFrom(const RenderStyle&);
+ 
+@@ -1539,6 +1540,9 @@ class RenderStyle {
+     const AtomString& hyphenString() const;
+ 
+     bool inheritedEqual(const RenderStyle&) const;
++    bool fastPathInheritedEqual(const RenderStyle&) const;
++    bool nonFastPathInheritedEqual(const RenderStyle&) const;
++
+     bool descendantAffectingNonInheritedPropertiesEqual(const RenderStyle&) const;
+ 
+ #if ENABLE(TEXT_AUTOSIZING)
+@@ -1588,7 +1592,10 @@ class RenderStyle {
+ 
+     void setHasExplicitlyInheritedProperties() { m_nonInheritedFlags.hasExplicitlyInheritedProperties = true; }
+     bool hasExplicitlyInheritedProperties() const { return m_nonInheritedFlags.hasExplicitlyInheritedProperties; }
+-    
++
++    bool disallowsFastPathInheritance() const { return m_nonInheritedFlags.disallowsFastPathInheritance; }
++    void setDisallowsFastPathInheritance() { m_nonInheritedFlags.disallowsFastPathInheritance = true; }
++
+     void setMathStyle(const MathStyle& v) { SET_VAR(m_rareInheritedData, mathStyle, static_cast<unsigned>(v)); }
+ 
+     // Initial values for all the properties
+@@ -1987,6 +1994,7 @@ class RenderStyle {
+ #endif
+         unsigned hasViewportUnits : 1;
+         unsigned hasExplicitlyInheritedProperties : 1; // Explicitly inherits a non-inherited property.
++        unsigned disallowsFastPathInheritance : 1;
+         unsigned isUnique : 1; // Style cannot be shared.
+         unsigned emptyState : 1;
+         unsigned firstChildState : 1;
+@@ -2127,6 +2135,7 @@ inline bool RenderStyle::NonInheritedFlags::operator==(const NonInheritedFlags&
+ #endif
+         && hasViewportUnits == other.hasViewportUnits
+         && hasExplicitlyInheritedProperties == other.hasExplicitlyInheritedProperties
++        && disallowsFastPathInheritance == other.disallowsFastPathInheritance
+         && isUnique == other.isUnique
+         && emptyState == other.emptyState
+         && firstChildState == other.firstChildState
+diff --git a/Source/WebCore/rendering/style/StyleInheritedData.cpp b/Source/WebCore/rendering/style/StyleInheritedData.cpp
+index 34ee402831db4..f2a3ba6579e07 100644
+--- a/Source/WebCore/rendering/style/StyleInheritedData.cpp
++++ b/Source/WebCore/rendering/style/StyleInheritedData.cpp
+@@ -59,17 +59,34 @@ Ref<StyleInheritedData> StyleInheritedData::copy() const
+     return adoptRef(*new StyleInheritedData(*this));
+ }
+ 
+-bool StyleInheritedData::operator==(const StyleInheritedData& o) const
++bool StyleInheritedData::operator==(const StyleInheritedData& other) const
+ {
+-    return lineHeight == o.lineHeight
++    return fastPathInheritedEqual(other) && nonFastPathInheritedEqual(other);
++}
++
++bool StyleInheritedData::fastPathInheritedEqual(const StyleInheritedData& other) const
++{
++    // These properties also need to have "fast-path-inherited" codegen property set.
++    // Cases where other properties depend on these values need to disallow the fast path (via RenderStyle::setDisallowsFastPathInheritance).
++    return color == other.color
++        && visitedLinkColor == other.visitedLinkColor;
++}
++
++bool StyleInheritedData::nonFastPathInheritedEqual(const StyleInheritedData& other) const
++{
++    return lineHeight == other.lineHeight
+ #if ENABLE(TEXT_AUTOSIZING)
+-        && specifiedLineHeight == o.specifiedLineHeight
++        && specifiedLineHeight == other.specifiedLineHeight
+ #endif
+-        && fontCascade == o.fontCascade
+-        && color == o.color
+-        && visitedLinkColor == o.visitedLinkColor
+-        && horizontalBorderSpacing == o.horizontalBorderSpacing
+-        && verticalBorderSpacing == o.verticalBorderSpacing;
++        && fontCascade == other.fontCascade
++        && horizontalBorderSpacing == other.horizontalBorderSpacing
++        && verticalBorderSpacing == other.verticalBorderSpacing;
++}
++
++void StyleInheritedData::fastPathInheritFrom(const StyleInheritedData& inheritParent)
++{
++    color = inheritParent.color;
++    visitedLinkColor = inheritParent.visitedLinkColor;
+ }
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/rendering/style/StyleInheritedData.h b/Source/WebCore/rendering/style/StyleInheritedData.h
+index 562c2362558af..5c7f39383ff23 100644
+--- a/Source/WebCore/rendering/style/StyleInheritedData.h
++++ b/Source/WebCore/rendering/style/StyleInheritedData.h
+@@ -40,6 +40,10 @@ class StyleInheritedData : public RefCounted<StyleInheritedData> {
+     bool operator==(const StyleInheritedData&) const;
+     bool operator!=(const StyleInheritedData& other) const { return !(*this == other); }
+ 
++    bool fastPathInheritedEqual(const StyleInheritedData&) const;
++    bool nonFastPathInheritedEqual(const StyleInheritedData&) const;
++    void fastPathInheritFrom(const StyleInheritedData&);
++
+     float horizontalBorderSpacing;
+     float verticalBorderSpacing;
+ 
+diff --git a/Source/WebCore/style/StyleBuilderCustom.h b/Source/WebCore/style/StyleBuilderCustom.h
+index 7d6836c626292..3c99a21f64fe5 100644
+--- a/Source/WebCore/style/StyleBuilderCustom.h
++++ b/Source/WebCore/style/StyleBuilderCustom.h
+@@ -1490,6 +1490,7 @@ inline void BuilderCustom::applyValueFill(BuilderState& builderState, CSSValue&
+     else if (localValue->isValueID() && localValue->valueID() == CSSValueCurrentcolor) {
+         color = builderState.style().color();
+         paintType = url.isEmpty() ? SVGPaintType::CurrentColor : SVGPaintType::URICurrentColor;
++        builderState.style().setDisallowsFastPathInheritance();
+     } else {
+         color = builderState.colorFromPrimitiveValue(*localValue);
+         paintType = url.isEmpty() ? SVGPaintType::RGBColor : SVGPaintType::URIRGBColor;
+@@ -1534,6 +1535,7 @@ inline void BuilderCustom::applyValueStroke(BuilderState& builderState, CSSValue
+     else if (localValue->isValueID() && localValue->valueID() == CSSValueCurrentcolor) {
+         color = builderState.style().color();
+         paintType = url.isEmpty() ? SVGPaintType::CurrentColor : SVGPaintType::URICurrentColor;
++        builderState.style().setDisallowsFastPathInheritance();
+     } else {
+         color = builderState.colorFromPrimitiveValue(*localValue);
+         paintType = url.isEmpty() ? SVGPaintType::RGBColor : SVGPaintType::URIRGBColor;
+diff --git a/Source/WebCore/style/StyleBuilderState.cpp b/Source/WebCore/style/StyleBuilderState.cpp
+index e8c56b9d67f3b..a37308eb33d46 100644
+--- a/Source/WebCore/style/StyleBuilderState.cpp
++++ b/Source/WebCore/style/StyleBuilderState.cpp
+@@ -319,6 +319,7 @@ Color BuilderState::colorFromPrimitiveValueWithResolvedCurrentColor(const CSSPri
+     if (value.valueID() == CSSValueCurrentcolor) {
+         // Color is an inherited property so depending on it effectively makes the property inherited.
+         m_style.setHasExplicitlyInheritedProperties();
++        m_style.setDisallowsFastPathInheritance();
+         return m_style.color();
+     }
+ 
+diff --git a/Source/WebCore/style/StyleChange.cpp b/Source/WebCore/style/StyleChange.cpp
+index da787c594be66..d768c6405740f 100644
+--- a/Source/WebCore/style/StyleChange.cpp
++++ b/Source/WebCore/style/StyleChange.cpp
+@@ -57,9 +57,6 @@ Change determineChange(const RenderStyle& s1, const RenderStyle& s2)
+     if (s1.hasTextCombine() != s2.hasTextCombine())
+         return Change::Renderer;
+ 
+-    if (!s1.inheritedEqual(s2))
+-        return Change::Inherited;
+-
+     if (!s1.descendantAffectingNonInheritedPropertiesEqual(s2))
+         return Change::Inherited;
+ 
+@@ -67,6 +64,12 @@ Change determineChange(const RenderStyle& s1, const RenderStyle& s2)
+     if (s1.containerType() != s2.containerType() || s1.containerNames() != s2.containerNames())
+         return Change::Inherited;
+ 
++    if (!s1.nonFastPathInheritedEqual(s2))
++        return Change::Inherited;
++
++    if (!s1.fastPathInheritedEqual(s2))
++        return Change::FastPathInherited;
++
+     if (s1 != s2)
+         return Change::NonInherited;
+ 
+diff --git a/Source/WebCore/style/StyleChange.h b/Source/WebCore/style/StyleChange.h
+index a356bde896a33..7bbca3c8a53d5 100644
+--- a/Source/WebCore/style/StyleChange.h
++++ b/Source/WebCore/style/StyleChange.h
+@@ -34,6 +34,7 @@ namespace Style {
+ enum class Change : uint8_t {
+     None,
+     NonInherited,
++    FastPathInherited,
+     Inherited,
+     Renderer
+ };
+diff --git a/Source/WebCore/style/StyleTreeResolver.cpp b/Source/WebCore/style/StyleTreeResolver.cpp
+index 2933c188788b1..b66244295f89e 100644
+--- a/Source/WebCore/style/StyleTreeResolver.cpp
++++ b/Source/WebCore/style/StyleTreeResolver.cpp
+@@ -126,7 +126,7 @@ void TreeResolver::popScope()
+     return m_scopeStack.removeLast();
+ }
+ 
+-std::unique_ptr<RenderStyle> TreeResolver::styleForStyleable(const Styleable& styleable, const ResolutionContext& resolutionContext)
++std::unique_ptr<RenderStyle> TreeResolver::styleForStyleable(const Styleable& styleable, ResolutionType resolutionType, const ResolutionContext& resolutionContext)
+ {
+     auto& element = styleable.element;
+ 
+@@ -140,6 +140,14 @@ std::unique_ptr<RenderStyle> TreeResolver::styleForStyleable(const Styleable& st
+         }
+     }
+ 
++    if (resolutionType == ResolutionType::FastPathInherit) {
++        // If the only reason we are computing the style is that some parent inherited properties changed, we can just copy them.
++        auto& existingStyle = *element.renderOrDisplayContentsStyle();
++        auto style = RenderStyle::clonePtr(existingStyle);
++        style->fastPathInheritFrom(parent().style);
++        return style;
++    }
++
+     if (auto style = scope().sharingResolver.resolve(styleable, *m_update))
+         return style;
+ 
+@@ -188,6 +196,7 @@ auto TreeResolver::computeDescendantsToResolve(Change change, Validity validity,
+         return DescendantsToResolve::None;
+     case Change::NonInherited:
+         return DescendantsToResolve::ChildrenWithExplicitInherit;
++    case Change::FastPathInherited:
+     case Change::Inherited:
+         return DescendantsToResolve::Children;
+     case Change::Renderer:
+@@ -197,7 +206,7 @@ auto TreeResolver::computeDescendantsToResolve(Change change, Validity validity,
+     return DescendantsToResolve::None;
+ };
+ 
+-auto TreeResolver::resolveElement(Element& element) -> std::pair<ElementUpdate, DescendantsToResolve>
++auto TreeResolver::resolveElement(Element& element, ResolutionType resolutionType) -> std::pair<ElementUpdate, DescendantsToResolve>
+ {
+     if (m_didSeePendingStylesheet && !element.renderer() && !m_document.isIgnoringPendingStylesheets()) {
+         m_document.setHasNodesWithMissingStyle();
+@@ -210,7 +219,7 @@ auto TreeResolver::resolveElement(Element& element) -> std::pair<ElementUpdate,
+     auto resolutionContext = makeResolutionContext();
+ 
+     Styleable styleable { element, PseudoId::None };
+-    auto newStyle = styleForStyleable(styleable, resolutionContext);
++    auto newStyle = styleForStyleable(styleable, resolutionType, resolutionContext);
+ 
+     if (!affectsRenderedSubtree(element, *newStyle))
+         return { };
+@@ -584,27 +593,35 @@ static bool shouldResolvePseudoElement(const PseudoElement* pseudoElement)
+     return pseudoElement->needsStyleRecalc();
+ }
+ 
+-bool TreeResolver::shouldResolveElement(const Element& element, DescendantsToResolve parentDescendantsToResolve)
++auto TreeResolver::determineResolutionType(const Element& element, DescendantsToResolve parentDescendantsToResolve, Change parentChange) -> std::optional<ResolutionType>
+ {
+     if (element.styleValidity() != Validity::Valid)
+-        return true;
++        return ResolutionType::Full;
+     if (shouldResolvePseudoElement(element.beforePseudoElement()))
+-        return true;
++        return ResolutionType::Full;
+     if (shouldResolvePseudoElement(element.afterPseudoElement()))
+-        return true;
++        return ResolutionType::Full;
+ 
+     switch (parentDescendantsToResolve) {
+     case DescendantsToResolve::None:
+-        return false;
++        return { };
+     case DescendantsToResolve::Children:
++        if (parentChange == Change::FastPathInherited) {
++            auto* existingStyle = element.renderOrDisplayContentsStyle();
++            if (existingStyle && !existingStyle->disallowsFastPathInheritance())
++                return ResolutionType::FastPathInherit;
++        }
++        return ResolutionType::Full;
+     case DescendantsToResolve::All:
+-        return true;
++        return ResolutionType::Full;
+     case DescendantsToResolve::ChildrenWithExplicitInherit:
+         auto* existingStyle = element.renderOrDisplayContentsStyle();
+-        return existingStyle && existingStyle->hasExplicitlyInheritedProperties();
++        if (existingStyle && existingStyle->hasExplicitlyInheritedProperties())
++            return ResolutionType::Full;
++        return { };
+     };
+     ASSERT_NOT_REACHED();
+-    return false;
++    return { };
+ }
+ 
+ static void clearNeedsStyleResolution(Element& element)
+@@ -708,8 +725,8 @@ void TreeResolver::resolveComposedTree()
+         auto descendantsToResolve = DescendantsToResolve::None;
+         auto previousContainerType = style ? style->containerType() : ContainerType::None;
+ 
+-        bool shouldResolve = shouldResolveElement(element, parent.descendantsToResolve);
+-        if (shouldResolve) {
++        auto resolutionType = determineResolutionType(element, parent.descendantsToResolve, parent.change);
++        if (resolutionType) {
+             if (!element.hasDisplayContents())
+                 element.resetComputedStyle();
+             element.resetStyleRelations();
+@@ -717,7 +734,7 @@ void TreeResolver::resolveComposedTree()
+             if (element.hasCustomStyleResolveCallbacks())
+                 element.willRecalcStyle(parent.change);
+ 
+-            auto [elementUpdate, elementDescendantsToResolve] = resolveElement(element);
++            auto [elementUpdate, elementDescendantsToResolve] = resolveElement(element, *resolutionType);
+ 
+             if (element.hasCustomStyleResolveCallbacks())
+                 element.didRecalcStyle(elementUpdate.change);
+diff --git a/Source/WebCore/style/StyleTreeResolver.h b/Source/WebCore/style/StyleTreeResolver.h
+index 7bd9dd7633f6e..fe1137467188f 100644
+--- a/Source/WebCore/style/StyleTreeResolver.h
++++ b/Source/WebCore/style/StyleTreeResolver.h
+@@ -58,7 +58,8 @@ class TreeResolver {
+     bool hasUnresolvedQueryContainers() const { return !m_unresolvedQueryContainers.isEmpty(); }
+ 
+ private:
+-    std::unique_ptr<RenderStyle> styleForStyleable(const Styleable&, const ResolutionContext&);
++    enum class ResolutionType : uint8_t { FastPathInherit, Full };
++    std::unique_ptr<RenderStyle> styleForStyleable(const Styleable&, ResolutionType, const ResolutionContext&);
+ 
+     void resolveComposedTree();
+ 
+@@ -66,7 +67,7 @@ class TreeResolver {
+     QueryContainerAction updateQueryContainer(Element&, const RenderStyle&, ContainerType previousContainerType);
+ 
+     enum class DescendantsToResolve : uint8_t { None, ChildrenWithExplicitInherit, Children, All };
+-    std::pair<ElementUpdate, DescendantsToResolve> resolveElement(Element&);
++    std::pair<ElementUpdate, DescendantsToResolve> resolveElement(Element&, ResolutionType);
+ 
+     static ElementUpdate createAnimatedElementUpdate(std::unique_ptr<RenderStyle>, const Styleable&, Change, const ResolutionContext&);
+     std::optional<ElementUpdate> resolvePseudoElement(Element&, PseudoId, const ElementUpdate&);
+@@ -109,7 +110,7 @@ class TreeResolver {
+     void popParentsToDepth(unsigned depth);
+ 
+     static DescendantsToResolve computeDescendantsToResolve(Change, Validity, DescendantsToResolve);
+-    static bool shouldResolveElement(const Element&, DescendantsToResolve);
++    static std::optional<ResolutionType> determineResolutionType(const Element&, DescendantsToResolve, Change parentChange);
+     static void resetDescendantStyleRelations(Element&, DescendantsToResolve);
+ 
+     ResolutionContext makeResolutionContext();
