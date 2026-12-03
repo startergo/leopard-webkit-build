@@ -73,6 +73,17 @@ RUN="cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alar
 fails=0; ran=0
 if [ "$SUITE" = js ] || [ "$SUITE" = all ]; then
   ssh -o BatchMode=yes "$HOST" "cd $REMOTE && (python -m SimpleHTTPServer $PORT > /tmp/wkgate-http.log 2>&1 & echo \$! > /tmp/wkgate-http.pid); sleep 1"
+  # Built-in ad blocker: allowlist the localhost host used by 91-adblock-allowlist, then warm the compiled-rule cache
+  # once (a cold EasyList compile can take minutes on the test machine; the result is cached in ~/Library/Caches).
+  ssh -o BatchMode=yes "$HOST" "defaults write webprobe LeopardAdBlockAllowlist -array localhost"
+  if { [ -z "$ONLY" ] || [[ adblock == *$ONLY* ]] || [[ 90 == *$ONLY* ]]; } \
+     && grep -qa LeopardAdBlock "$FW"/WebKitLegacy.framework/Versions/A/WebKitLegacy 2>/dev/null; then
+    # Contract: the ad blocker writes ~/Library/Caches/LeopardAdBlock/*.ready once its compiled lists are cached.
+    ssh -o BatchMode=yes "$HOST" "cd $REMOTE && (DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 900; exec @ARGV' ./webprobe http://127.0.0.1:$PORT/js/ads/benign.js window.LEOPARD_NEVER 890 >/dev/null 2>&1 & echo \$! > /tmp/wkgate-warm.pid);
+      t0=\$(date +%s); for i in \$(seq 1 180); do ls ~/Library/Caches/LeopardAdBlock/*.ready >/dev/null 2>&1 && break; sleep 5; done;
+      echo \"=== adblock cache warm after \$((\$(date +%s)-t0))s: \$(ls ~/Library/Caches/LeopardAdBlock/ 2>/dev/null | tr '\\n' ' ')\";
+      sleep 2; kill \$(cat /tmp/wkgate-warm.pid) 2>/dev/null; rm -f /tmp/wkgate-warm.pid" || true
+  fi
   for t in "$HERE"/webcore/js/[0-9]*.html; do
     b="$(basename "$t" .html)"; [ -n "$ONLY" ] && [[ "$b" != *$ONLY* ]] && continue; ran=$((ran+1))
     r="$(ssh -o BatchMode=yes "$HOST" "$RUN http://127.0.0.1:$PORT/js/$b.html window.RESULT 20 2>/dev/null")"

@@ -1,0 +1,5 @@
+<!doctype html><script>
+// The gate sets `defaults write webprobe LeopardAdBlockAllowlist -array localhost`; the same checks on the
+// allowlisted host must find nothing blocked or hidden.
+location.replace("http://localhost:" + location.port + "/js/ads/91-inner.html");
+</script>
