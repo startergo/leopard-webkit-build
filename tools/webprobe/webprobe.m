@@ -3,6 +3,8 @@
 // Loads the page in an offscreen WebView, waits for load (or timeout), evaluates the JS expression (polling while it
 // is empty/undefined, for async module results)
 // (default: a JSON summary of stylesheets/rules/errors) and prints the result to stdout.
+// WEBPROBE_SNAP=<file.png>: after evaluating, also render the view (software path, cacheDisplayInRect) to a PNG.
+// WEBPROBE_SCROLL=<y>: scroll the page to y before the snapshot.
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 static BOOL gDone = NO;
@@ -40,6 +42,17 @@ int main(int argc, char **argv) {
       out = [wv stringByEvaluatingJavaScriptFromString:js];
     }
     printf("%s\n", [out UTF8String] ?: "(null)");
+    const char *snap = getenv("WEBPROBE_SNAP");
+    if (snap) {
+      const char *sy = getenv("WEBPROBE_SCROLL");
+      if (sy) [wv stringByEvaluatingJavaScriptFromString:[NSString stringWithFormat:@"window.scrollTo(0,%s)", sy]];
+      NSDate *t = [NSDate dateWithTimeIntervalSinceNow:1];
+      while ([t timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+      NSBitmapImageRep *rep = [wv bitmapImageRepForCachingDisplayInRect:[wv bounds]];
+      [wv cacheDisplayInRect:[wv bounds] toBitmapImageRep:rep];
+      [[rep representationUsingType:NSPNGFileType properties:[NSDictionary dictionary]] writeToFile:[NSString stringWithUTF8String:snap] atomically:YES];
+      fprintf(stderr, "snapshot: %s\n", snap);
+    }
     if (!gDone) fprintf(stderr, "timeout after %.0fs (result taken anyway)\n", timeout);
   }
   [pool drain];
