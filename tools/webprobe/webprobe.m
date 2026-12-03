@@ -40,10 +40,30 @@ int main(int argc, char **argv) {
     }
     WebView *wv = [[WebView alloc] initWithFrame:NSMakeRect(0,0,1280,1024) frameName:nil groupName:@"webprobe"];
     [w setContentView:wv];
+    // WEBPROBE_SAFARI_PREFS=1: page cache on (Safari enables the back/forward cache; WebView's default leaves it off).
+    if (getenv("WEBPROBE_SAFARI_PREFS")) { WebPreferences *pr = [[WebPreferences alloc] initWithIdentifier:@"webprobe-safari"]; [pr setUsesPageCache:YES]; [wv setPreferences:pr]; [[wv backForwardList] setPageCacheSize:3]; [WebView _setCacheModel:WebCacheModelPrimaryWebBrowser]; }
     Probe *p = [[Probe alloc] init]; [wv setFrameLoadDelegate:p]; [wv setUIDelegate:p];
+    // WEBPROBE_SHOW=1: put the window on screen (visibilityState=visible, rAF and animations run).
+    if (getenv("WEBPROBE_SHOW")) { [w setLevel:NSFloatingWindowLevel]; [w orderFrontRegardless]; }
     [[wv mainFrame] loadRequest:[NSURLRequest requestWithURL:url]];
     NSDate *end = [NSDate dateWithTimeIntervalSinceNow:timeout];
     while (!gDone && [end timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+    // WEBPROBE_NAV="<seconds> <url>": after the first load, wait, then navigate natively the way an
+    // address bar does (-[WebFrame loadRequest:]) and wait for that load; prints timing to stderr.
+    const char *nav = getenv("WEBPROBE_NAV");
+    if (nav) {
+      double after = atof(nav); const char *sp = strchr(nav, ' ');
+      NSDate *t0 = [NSDate dateWithTimeIntervalSinceNow:after];
+      while ([t0 timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+      gDone = 0; NSDate *start = [NSDate date];
+      fprintf(stderr, "nav: loadRequest %s\n", sp ? sp + 1 : "?");
+      [[wv mainFrame] loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithUTF8String:sp ? sp + 1 : "about:blank"]]]];
+      NSDate *navEnd = [NSDate dateWithTimeIntervalSinceNow:timeout];
+      while (!gDone && [navEnd timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+      fprintf(stderr, "nav: %s after %.1fs, provisional=%s committed url=%s\n", gDone ? "finished" : "NOT finished", -[start timeIntervalSinceNow],
+        [[[[[wv mainFrame] provisionalDataSource] request] URL] absoluteString].UTF8String ?: "-",
+        [[[[[wv mainFrame] dataSource] request] URL] absoluteString].UTF8String ?: "-");
+    }
     NSDate *settle = [NSDate dateWithTimeIntervalSinceNow:2];
     while ([settle timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
     // Async results (module scripts, dynamic import()): poll until the expression is non-empty and not
