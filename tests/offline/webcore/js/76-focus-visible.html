@@ -1,0 +1,32 @@
+<!doctype html><script src="_check.js"></script>
+<style>#b:focus-visible { outline: 3px solid rgb(255, 0, 0); } #t:focus-visible { margin-left: 5px }</style>
+<button id="b">btn</button> <input id="t"> <div id="d" tabindex="0">div</div>
+<script>
+// :focus-visible (Selectors 4). YouTube's description "...more" button handler calls el.matches(':focus-visible');
+// on 610 that threw SyntaxError and the expander never opened.
+var T = "76-focus-visible";
+try {
+  var b = document.getElementById("b"), t = document.getElementById("t"), d = document.getElementById("d");
+  check("matches() parses :focus-visible", b.matches(":focus-visible"), "false");
+  check("querySelector parses :focus-visible", document.querySelector(":focus-visible"), "null");
+  check("closest parses :focus-visible", b.closest("button:not(:focus-visible)") === b, "true");
+  b.focus();
+  check(":focus-visible implies :focus", !b.matches(":focus-visible") || b.matches(":focus"), "true");
+  // State checks need a focused window (webprobe's offscreen window is not key: :focus itself never matches there).
+  if (document.hasFocus()) {
+    check("script focus button matches", b.matches(":focus-visible"), "true");
+    check("querySelector finds it", document.querySelector(":focus-visible") === b, "true");
+    check("stylesheet rule applies", getComputedStyle(b).outlineColor, "rgb(255, 0, 0)");
+    b.blur();
+    check("blur clears it", b.matches(":focus-visible"), "false");
+    t.focus();
+    check("text input matches", t.matches(":focus-visible"), "true");
+    check("text input rule applies", getComputedStyle(t).marginLeft, "5px");
+    d.focus();
+    check("tabindex div script focus matches", d.matches(":focus-visible"), "true");
+    check("previous element no longer matches", t.matches(":focus-visible"), "false");
+  }
+  check("serialization", (function () { var s = document.createElement("style"); s.textContent = "a:focus-visible{}"; document.head.appendChild(s); return s.sheet.cssRules[0].selectorText; })(), "a:focus-visible");
+} catch (e) { check("focus-visible", String(e), "no throw"); }
+finish(T);
+</script>

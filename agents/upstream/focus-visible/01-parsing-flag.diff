@@ -1,0 +1,175 @@
+diff --git a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+index b2bf902ebd980..3a9435a2b8200 100644
+--- a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
++++ b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+@@ -282,6 +282,18 @@ FetchAPIKeepAliveEnabled:
+     WebKit:
+       default: true
+ 
++FocusVisibleEnabled:
++  type: bool
++  humanReadableName: ":focus-visible pseudo-class"
++  humanReadableDescription: "Enable the focus-indicated pseudo-class :focus-visible"
++  defaultValue:
++    WebKitLegacy:
++      default: false
++    WebKit:
++      default: false
++    WebCore:
++      default: false
++
+ # FIXME: This is on by default in WebKit2. Perhaps we should consider turning it on for WebKitLegacy as well.
+ GenericCueAPIEnabled:
+   type: bool
+diff --git a/Source/WebCore/css/CSSSelector.cpp b/Source/WebCore/css/CSSSelector.cpp
+index 5adbd32b2a781..ec5fb110065ed 100644
+--- a/Source/WebCore/css/CSSSelector.cpp
++++ b/Source/WebCore/css/CSSSelector.cpp
+@@ -504,6 +504,9 @@ String CSSSelector::selectorText(const String& rightSide) const
+             case CSSSelector::PseudoClassFocus:
+                 builder.appendLiteral(":focus");
+                 break;
++            case CSSSelector::PseudoClassFocusVisible:
++                builder.appendLiteral(":focus-visible");
++                break;
+             case CSSSelector::PseudoClassFocusWithin:
+                 builder.appendLiteral(":focus-within");
+                 break;
+diff --git a/Source/WebCore/css/CSSSelector.h b/Source/WebCore/css/CSSSelector.h
+index 65d2bd5b631a8..a9ba755c75345 100644
+--- a/Source/WebCore/css/CSSSelector.h
++++ b/Source/WebCore/css/CSSSelector.h
+@@ -114,6 +114,7 @@ namespace WebCore {
+             PseudoClassDirectFocus,
+             PseudoClassDrag,
+             PseudoClassFocus,
++            PseudoClassFocusVisible,
+             PseudoClassFocusWithin,
+             PseudoClassActive,
+             PseudoClassChecked,
+diff --git a/Source/WebCore/css/SelectorChecker.cpp b/Source/WebCore/css/SelectorChecker.cpp
+index f895e800d96a5..6c067374b0e73 100644
+--- a/Source/WebCore/css/SelectorChecker.cpp
++++ b/Source/WebCore/css/SelectorChecker.cpp
+@@ -958,6 +958,8 @@ bool SelectorChecker::checkOne(CheckingContext& checkingContext, const LocalCont
+             return element.isBeingDragged();
+         case CSSSelector::PseudoClassFocus:
+             return matchesFocusPseudoClass(element);
++        case CSSSelector::PseudoClassFocusVisible:
++            return matchesFocusVisiblePseudoClass(element);
+         case CSSSelector::PseudoClassFocusWithin:
+             return element.hasFocusWithin();
+         case CSSSelector::PseudoClassHover:
+diff --git a/Source/WebCore/css/SelectorCheckerTestFunctions.h b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+index 10a0b300aec56..6f77f9e64bcbb 100644
+--- a/Source/WebCore/css/SelectorCheckerTestFunctions.h
++++ b/Source/WebCore/css/SelectorCheckerTestFunctions.h
+@@ -472,4 +472,9 @@ ALWAYS_INLINE bool matchesFocusPseudoClass(const Element& element)
+     return (element.focused() || doesShadowTreeContainFocusedElement(element)) && isFrameFocused(element);
+ }
+ 
++ALWAYS_INLINE bool matchesFocusVisiblePseudoClass(const Element& element)
++{
++    return InspectorInstrumentation::forcePseudoState(element, CSSSelector::PseudoClassFocusVisible);
++}
++
+ } // namespace WebCore
+diff --git a/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in b/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
+index bf970b208f3a4..2fc96377fa6f8 100644
+--- a/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
++++ b/Source/WebCore/css/SelectorPseudoClassAndCompatibilityElementMap.in
+@@ -29,6 +29,7 @@ first-letter, PseudoClassUnknown, PseudoElementFirstLetter
+ first-line, PseudoClassUnknown, PseudoElementFirstLine
+ first-of-type
+ focus
++focus-visible
+ focus-within
+ #if ENABLE(ATTACHMENT_ELEMENT)
+ has-attachment
+diff --git a/Source/WebCore/css/parser/CSSParserContext.cpp b/Source/WebCore/css/parser/CSSParserContext.cpp
+index ee98dac70a321..03d354601449f 100644
+--- a/Source/WebCore/css/parser/CSSParserContext.cpp
++++ b/Source/WebCore/css/parser/CSSParserContext.cpp
+@@ -83,6 +83,7 @@ CSSParserContext::CSSParserContext(const Document& document, const URL& sheetBas
+     , textAutosizingEnabled { document.settings().textAutosizingEnabled() }
+ #endif
+     , useLegacyBackgroundSizeShorthandBehavior { document.settings().useLegacyBackgroundSizeShorthandBehavior() }
++    , focusVisibleEnabled { document.settings().focusVisibleEnabled() }
+ #if ENABLE(ATTACHMENT_ELEMENT)
+     , attachmentEnabled { RuntimeEnabledFeatures::sharedFeatures().attachmentElementEnabled() }
+ #endif
+@@ -115,6 +116,7 @@ bool operator==(const CSSParserContext& a, const CSSParserContext& b)
+         && a.textAutosizingEnabled == b.textAutosizingEnabled
+ #endif
+         && a.useLegacyBackgroundSizeShorthandBehavior == b.useLegacyBackgroundSizeShorthandBehavior
++        && a.focusVisibleEnabled == b.focusVisibleEnabled
+ #if ENABLE(ATTACHMENT_ELEMENT)
+         && a.attachmentEnabled == b.attachmentEnabled
+ #endif
+diff --git a/Source/WebCore/css/parser/CSSParserContext.h b/Source/WebCore/css/parser/CSSParserContext.h
+index 2d363aae3a1c0..9c75159a67f5f 100644
+--- a/Source/WebCore/css/parser/CSSParserContext.h
++++ b/Source/WebCore/css/parser/CSSParserContext.h
+@@ -73,6 +73,7 @@ struct CSSParserContext {
+     bool textAutosizingEnabled { false };
+ #endif
+     bool useLegacyBackgroundSizeShorthandBehavior { false };
++    bool focusVisibleEnabled { false };
+ 
+     // RuntimeEnabledFeatures.
+ #if ENABLE(ATTACHMENT_ELEMENT)
+diff --git a/Source/WebCore/css/parser/CSSSelectorParser.cpp b/Source/WebCore/css/parser/CSSSelectorParser.cpp
+index 739270a1d209f..ee43d08fc0e0e 100644
+--- a/Source/WebCore/css/parser/CSSSelectorParser.cpp
++++ b/Source/WebCore/css/parser/CSSSelectorParser.cpp
+@@ -276,6 +276,7 @@ static bool isUserActionPseudoClass(CSSSelector::PseudoClassType pseudo)
+     case CSSSelector::PseudoClassHover:
+     case CSSSelector::PseudoClassFocus:
+     case CSSSelector::PseudoClassActive:
++    case CSSSelector::PseudoClassFocusVisible:
+     case CSSSelector::PseudoClassFocusWithin:
+         return true;
+     default:
+@@ -581,6 +582,8 @@ std::unique_ptr<CSSParserSelector> CSSSelectorParser::consumePseudo(CSSParserTok
+         if (selector->match() == CSSSelector::PseudoClass) {
+             if (m_context.mode != UASheetMode && selector->pseudoClassType() == CSSSelector::PseudoClassDirectFocus)
+                 return nullptr;
++            if (!m_context.focusVisibleEnabled && selector->pseudoClassType() == CSSSelector::PseudoClassFocusVisible)
++                return nullptr;
+ #if ENABLE(ATTACHMENT_ELEMENT)
+             if (!m_context.attachmentEnabled && selector->pseudoClassType() == CSSSelector::PseudoClassHasAttachment)
+                 return nullptr;
+diff --git a/Source/WebCore/cssjit/SelectorCompiler.cpp b/Source/WebCore/cssjit/SelectorCompiler.cpp
+index 796094d552f67..dc5938d408fb8 100644
+--- a/Source/WebCore/cssjit/SelectorCompiler.cpp
++++ b/Source/WebCore/cssjit/SelectorCompiler.cpp
+@@ -85,6 +85,7 @@ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesEnabledPse
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationIsDefinedElement, bool, (const Element&));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesDirectFocusPseudoClass, bool, (const Element&));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesFocusPseudoClass, bool, (const Element&));
++static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesFocusVisiblePseudoClass, bool, (const Element&));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationIsMediaDocument, bool, (const Element&));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationIsInRange, bool, (const Element&));
+ static JSC_DECLARE_JIT_OPERATION_WITHOUT_WTF_INTERNAL(operationMatchesIndeterminatePseudoClass, bool, (const Element&));
+@@ -631,6 +632,11 @@ JSC_DEFINE_JIT_OPERATION(operationMatchesFocusPseudoClass, bool, (const Element&
+     return matchesFocusPseudoClass(element);
+ }
+ 
++JSC_DEFINE_JIT_OPERATION(operationMatchesFocusVisiblePseudoClass, bool, (const Element& element))
++{
++    return matchesFocusVisiblePseudoClass(element);
++}
++
+ JSC_DEFINE_JIT_OPERATION(operationIsMediaDocument, bool, (const Element& element))
+ {
+     return isMediaDocument(element);
+@@ -779,6 +785,9 @@ static inline FunctionType addPseudoClassType(const CSSSelector& selector, Selec
+     case CSSSelector::PseudoClassFocus:
+         fragment.unoptimizedPseudoClasses.append(JSC::FunctionPtr<JSC::OperationPtrTag>(operationMatchesFocusPseudoClass));
+         return FunctionType::SimpleSelectorChecker;
++    case CSSSelector::PseudoClassFocusVisible:
++        fragment.unoptimizedPseudoClasses.append(JSC::FunctionPtr<JSC::OperationPtrTag>(operationMatchesFocusVisiblePseudoClass));
++        return FunctionType::SimpleSelectorChecker;
+     case CSSSelector::PseudoClassFullPageMedia:
+         fragment.unoptimizedPseudoClasses.append(JSC::FunctionPtr<JSC::OperationPtrTag>(operationIsMediaDocument));
+         return FunctionType::SimpleSelectorChecker;

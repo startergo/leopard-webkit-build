@@ -1,0 +1,106 @@
+diff --git a/Source/WebCore/dom/Document.cpp b/Source/WebCore/dom/Document.cpp
+index b6c8ae41efb3b..e61f5effe9911 100644
+--- a/Source/WebCore/dom/Document.cpp
++++ b/Source/WebCore/dom/Document.cpp
+@@ -4357,7 +4357,7 @@ void Document::adjustFocusedNodeOnNodeRemoval(Node& node, NodeRemoval nodeRemova
+         // FIXME: We should avoid synchronously updating the style inside setFocusedElement.
+         // FIXME: Object elements should avoid loading a frame synchronously in a post style recalc callback.
+         SubframeLoadingDisabler disabler(is<ContainerNode>(node) ? &downcast<ContainerNode>(node) : nullptr);
+-        setFocusedElement(nullptr, { { }, { }, FocusRemovalEventsMode::DoNotDispatch, { } });
++        setFocusedElement(nullptr, { { }, { }, FocusRemovalEventsMode::DoNotDispatch, { }, { } });
+         // Set the focus navigation starting node to the previous focused element so that
+         // we can fallback to the siblings or parent node for the next search.
+         // Also we need to call removeFocusNavigationNodeOfSubtree after this function because
+@@ -4530,6 +4530,7 @@ bool Document::setFocusedElement(Element* element, const FocusOptions& options)
+         m_focusedElement = newFocusedElement;
+         setFocusNavigationStartingNode(m_focusedElement.get());
+         m_focusedElement->setFocus(true);
++        m_latestFocusTrigger = options.trigger;
+ 
+         // The setFocus call triggers a blur and a focus event. Event handlers could cause the focused element to be cleared.
+         if (m_focusedElement != newFocusedElement) {
+diff --git a/Source/WebCore/dom/Document.h b/Source/WebCore/dom/Document.h
+index baeafb16c3274..020d98c1eeea8 100644
+--- a/Source/WebCore/dom/Document.h
++++ b/Source/WebCore/dom/Document.h
+@@ -761,6 +761,7 @@ class Document
+     // The element could have already been focused or may not be focusable (e.g. <input disabled>).
+     WEBCORE_EXPORT bool setFocusedElement(Element*, const FocusOptions& = { });
+     Element* focusedElement() const { return m_focusedElement.get(); }
++    bool wasLastFocusByClick() const { return m_latestFocusTrigger == FocusTrigger::Click; }
+     UserActionElementSet& userActionElements()  { return m_userActionElements; }
+     const UserActionElementSet& userActionElements() const { return m_userActionElements; }
+ 
+@@ -2126,6 +2127,8 @@ class Document
+ 
+     bool m_updateTitleTaskScheduled { false };
+ 
++    FocusTrigger m_latestFocusTrigger { FocusTrigger::Other };
++
+     OrientationNotifier m_orientationNotifier;
+     mutable RefPtr<Logger> m_logger;
+     RefPtr<StringCallback> m_consoleMessageListener;
+diff --git a/Source/WebCore/dom/Element.cpp b/Source/WebCore/dom/Element.cpp
+index ad57b64bb1c7f..b24ced66aaddc 100644
+--- a/Source/WebCore/dom/Element.cpp
++++ b/Source/WebCore/dom/Element.cpp
+@@ -3078,11 +3078,16 @@ void Element::focus(const FocusOptions& options)
+         if (!frame.hasHadUserInteraction() && !frame.isMainFrame() && !document->topDocument().securityOrigin().isSameOriginDomain(document->securityOrigin()))
+             return;
+ 
++        if (!document->wasLastFocusByClick())
++            newTarget->setHasFocusVisible(true);
++
+         // Focus and change event handlers can cause us to lose our last ref.
+         // If a focus event handler changes the focus to a different node it
+         // does not make sense to continue and update appearence.
+-        if (!page->focusController().setFocusedElement(newTarget.get(), *document->frame(), options))
++        if (!page->focusController().setFocusedElement(newTarget.get(), *document->frame(), options)) {
++            newTarget->setHasFocusVisible(false);
+             return;
++        }
+     }
+ 
+     newTarget->findTargetAndUpdateFocusAppearance(options.selectionRestorationMode, options.preventScroll ? SelectionRevealMode::DoNotReveal : SelectionRevealMode::Reveal);
+diff --git a/Source/WebCore/dom/FocusOptions.h b/Source/WebCore/dom/FocusOptions.h
+index ec804f24be859..94b8ab6b690ed 100644
+--- a/Source/WebCore/dom/FocusOptions.h
++++ b/Source/WebCore/dom/FocusOptions.h
+@@ -30,12 +30,15 @@
+ 
+ namespace WebCore {
+ 
+-enum class FocusRemovalEventsMode { Dispatch, DoNotDispatch };
++enum class FocusRemovalEventsMode : bool { Dispatch, DoNotDispatch };
++
++enum class FocusTrigger : bool { Other, Click };
+ 
+ struct FocusOptions {
+     SelectionRestorationMode selectionRestorationMode { SelectionRestorationMode::RestoreOrSelectAll };
+     FocusDirection direction { FocusDirection::None };
+     FocusRemovalEventsMode removalEventsMode { FocusRemovalEventsMode::Dispatch };
++    FocusTrigger trigger { FocusTrigger::Other };
+     bool preventScroll { false };
+ };
+ 
+diff --git a/Source/WebCore/page/EventHandler.cpp b/Source/WebCore/page/EventHandler.cpp
+index c3533e4076fe6..0148506d099a7 100644
+--- a/Source/WebCore/page/EventHandler.cpp
++++ b/Source/WebCore/page/EventHandler.cpp
+@@ -48,6 +48,7 @@
+ #include "FloatPoint.h"
+ #include "FloatRect.h"
+ #include "FocusController.h"
++#include "FocusOptions.h"
+ #include "Frame.h"
+ #include "FrameLoader.h"
+ #include "FrameSelection.h"
+@@ -2722,7 +2723,7 @@ bool EventHandler::dispatchMouseEvent(const AtomString& eventType, Node* targetN
+ 
+     // If focus shift is blocked, we eat the event.
+     auto* page = m_frame.page();
+-    if (page && !page->focusController().setFocusedElement(element.get(), m_frame))
++    if (page && !page->focusController().setFocusedElement(element.get(), m_frame, { { }, { }, { }, FocusTrigger::Click, { } }))
+         return false;
+ 
+     if (element && m_mouseDownDelegatedFocus)

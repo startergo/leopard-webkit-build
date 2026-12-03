@@ -1,0 +1,113 @@
+diff --git a/Source/WebCore/dom/Element.cpp b/Source/WebCore/dom/Element.cpp
+index 64d05404a3965..0efed523c0bd0 100644
+--- a/Source/WebCore/dom/Element.cpp
++++ b/Source/WebCore/dom/Element.cpp
+@@ -745,6 +745,11 @@ void Element::setActive(bool flag, bool pause, Style::InvalidationScope invalida
+     }
+ }
+ 
++static bool shouldAlwaysHaveFocusVisibleWhenFocused(const Element& element)
++{
++    return element.isTextField() || element.isContentEditable();
++}
++
+ void Element::setFocus(bool flag, FocusVisibility visibility)
+ {
+     if (flag == focused())
+@@ -764,8 +769,7 @@ void Element::setFocus(bool flag, FocusVisibility visibility)
+     for (auto* element = this; element; element = element->parentElementInComposedTree())
+         element->setHasFocusWithin(flag);
+ 
+-    // Elements that support keyboard input (form inputs and contenteditable) always match :focus-visible when focused.
+-    setHasFocusVisible(flag && (visibility == FocusVisibility::Visible || isTextField() || isContentEditable()));
++    setHasFocusVisible(flag && (visibility == FocusVisibility::Visible || shouldAlwaysHaveFocusVisibleWhenFocused(*this)));
+ }
+ 
+ void Element::setHasFocusVisible(bool flag)
+@@ -773,6 +777,11 @@ void Element::setHasFocusVisible(bool flag)
+     if (!document().settings().focusVisibleEnabled())
+         return;
+ 
++#if ASSERT_ENABLED
++    ASSERT(!flag || focused());
++    ASSERT(!focused() || !shouldAlwaysHaveFocusVisibleWhenFocused(*this) || flag);
++#endif
++
+     if (hasFocusVisible() == flag)
+         return;
+ 
+diff --git a/Source/WebCore/dom/Node.cpp b/Source/WebCore/dom/Node.cpp
+index 8f0f543522f8d..e4082694023c8 100644
+--- a/Source/WebCore/dom/Node.cpp
++++ b/Source/WebCore/dom/Node.cpp
+@@ -732,12 +732,12 @@ const AtomString& Node::namespaceURI() const
+     return nullAtom();
+ }
+ 
+-bool Node::isContentEditable()
++bool Node::isContentEditable() const
+ {
+     return computeEditability(UserSelectAllDoesNotAffectEditability, ShouldUpdateStyle::Update) != Editability::ReadOnly;
+ }
+ 
+-bool Node::isContentRichlyEditable()
++bool Node::isContentRichlyEditable() const
+ {
+     return computeEditability(UserSelectAllIsAlwaysNonEditable, ShouldUpdateStyle::Update) == Editability::CanEditRichly;
+ }
+diff --git a/Source/WebCore/dom/Node.h b/Source/WebCore/dom/Node.h
+index f3a7ab44e97e7..dda6f8ac2acae 100644
+--- a/Source/WebCore/dom/Node.h
++++ b/Source/WebCore/dom/Node.h
+@@ -317,8 +317,8 @@ class Node : public EventTarget {
+     bool hasEventTargetData() const { return hasNodeFlag(NodeFlag::HasEventTargetData); }
+     void setHasEventTargetData(bool flag) { setNodeFlag(NodeFlag::HasEventTargetData, flag); }
+ 
+-    WEBCORE_EXPORT bool isContentEditable();
+-    bool isContentRichlyEditable();
++    WEBCORE_EXPORT bool isContentEditable() const;
++    bool isContentRichlyEditable() const;
+ 
+     WEBCORE_EXPORT void inspect();
+ 
+diff --git a/Source/WebCore/page/EventHandler.cpp b/Source/WebCore/page/EventHandler.cpp
+index d4c5fb854c88f..bb39150898e87 100644
+--- a/Source/WebCore/page/EventHandler.cpp
++++ b/Source/WebCore/page/EventHandler.cpp
+@@ -3543,16 +3543,15 @@ bool EventHandler::internalKeyEvent(const PlatformKeyboardEvent& initialKeyEvent
+         keydown->preventDefault();
+     keydown->setTarget(element);
+ 
+-    auto shouldMatchFocusVisible = [initialKeyEvent, keydown](const Element& element) {
+-        if (!element.focused())
+-            return false;
+-
++    auto setHasFocusVisibleIfNeeded = [initialKeyEvent, keydown](Element& element) {
+         // If the user interacts with the page via the keyboard, the currently focused element should match :focus-visible.
+         // Just typing a modifier key is not considered user interaction with the page, but Shift + a (or Caps Lock + a) is considered an interaction.
+-        return keydown->modifierKeys().isEmpty() || ((keydown->shiftKey() || keydown->capsLockKey()) && !initialKeyEvent.text().isEmpty());
++        bool userHasInteractedViaKeyword = keydown->modifierKeys().isEmpty() || ((keydown->shiftKey() || keydown->capsLockKey()) && !initialKeyEvent.text().isEmpty());
++
++        if (element.focused() && userHasInteractedViaKeyword)
++            element.setHasFocusVisible(true);
+     };
+-    // FIXME: This is wrong for text form controls and contenteditable elements (https://webkit.org/b/225075).
+-    element->setHasFocusVisible(shouldMatchFocusVisible(*element));
++    setHasFocusVisibleIfNeeded(*element);
+ 
+     if (initialKeyEvent.type() == PlatformEvent::RawKeyDown) {
+         element->dispatchEvent(keydown);
+@@ -3599,12 +3598,10 @@ bool EventHandler::internalKeyEvent(const PlatformKeyboardEvent& initialKeyEvent
+     // Focus may have changed during keydown handling, so refetch element.
+     // But if we are dispatching a fake backward compatibility keypress, then we pretend that the keypress happened on the original element.
+     if (!keydownResult) {
+-        element->setHasFocusVisible(false);
+         element = eventTargetElementForDocument(m_frame.document());
+         if (!element)
+             return false;
+-        // FIXME: This is wrong for text form controls and contenteditable elements (https://webkit.org/b/225075).
+-        element->setHasFocusVisible(shouldMatchFocusVisible(*element));
++        setHasFocusVisibleIfNeeded(*element);
+     }
+ 
+     PlatformKeyboardEvent keyPressEvent = initialKeyEvent;

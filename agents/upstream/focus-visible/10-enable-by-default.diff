@@ -1,0 +1,19 @@
+diff --git a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+index be9acb429aa25..e1494719f883b 100644
+--- a/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
++++ b/Source/WTF/Scripts/Preferences/WebPreferencesExperimental.yaml
+@@ -535,11 +535,11 @@ FocusVisibleEnabled:
+   humanReadableDescription: "Enable the focus-indicated pseudo-class :focus-visible"
+   defaultValue:
+     WebKitLegacy:
+-      default: false
++      default: true
+     WebKit:
+-      default: false
++      default: true
+     WebCore:
+-      default: false
++      default: true
+ 
+ # FIXME: This is on by default in WebKit2. Perhaps we should consider turning it on for WebKitLegacy as well.
+ GenericCueAPIEnabled:
