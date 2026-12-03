@@ -20,3 +20,5 @@ WebKitLegacy: WebCore::AlternativeTextUIController::removeAlternatives(WTF::Obje
 WebKitLegacy: WebCore::AlternativeTextUIController::alternativesForContext(WTF::ObjectIdentifier<WebCore::DictationContextType>)
 WebKitLegacy: WebCore::collectDictationTextAlternatives(NSAttributedString*, WTF::Vector<WebCore::TextAlternativeWithRange, 0ul, WTF::CrashOnOverflow, 16ul, WTF::FastMalloc>&)
 WebKitLegacy: WebCore::FontAttributes::createDictionary() const
+WebKit: WebCore::AlternativeTextUIController::showAlternatives(NSView*, WebCore::FloatRect const&, WTF::ObjectIdentifier<WebCore::DictationContextType>, void (NSString*) block_pointer)
+WebKitLegacy: WebCore::AlternativeTextUIController::showAlternatives(NSView*, WebCore::FloatRect const&, WTF::ObjectIdentifier<WebCore::DictationContextType>, void (NSString*) block_pointer)
