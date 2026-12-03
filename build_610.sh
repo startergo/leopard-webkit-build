@@ -297,7 +297,13 @@ phase2_patches() {
 # append the 605 SPI deltas. Also emit protocol/ehtype stubs (no WSI wk_stubs).
 phase3_stubs() {
     local stamp="$STAMP_DIR/stubs-generated"
-    [ -f "$stamp" ] && { info "Stubs: already generated"; return 0; }
+    # Re-run when an overlay source (leopard_compat.mm, sdk_stubs_605.mm, ...) changed since the stamp; the stub
+    # objects are passed to the framework links as plain linker flags, so also force those links to re-run.
+    local rerun=0
+    if [ -f "$stamp" ]; then
+        [ -z "$(find "$PROJECT_ROOT/patches-610/overlay" -type f -newer "$stamp" 2>/dev/null | head -1)" ] && { info "Stubs: already generated"; return 0; }
+        rerun=1; info "Stubs: overlay sources changed - regenerating and relinking frameworks"
+    fi
     rm -f "$stamp"
     info "Phase 3: Generating 605 runtime stubs..."
 
@@ -404,6 +410,9 @@ EHTYPE_EOF
         -I"$WOFF2_SRC" -I"$BROTLI_SRC" -c "$SOURCE_DIR/Source/ThirdParty/woff2/wk_woff2_wrap.cc" -o "$CM/wk_woff2_wrap.o" \
         -fallow-unsupported -std=gnu++14 -O2 2>&1 | tail -3
 
+    if [ $rerun = 1 ]; then
+        for fw in JavaScriptCore WebCore WebKitLegacy; do rm -f "$BUILD_DIR/lib/$fw.framework/Versions/Current/$fw"; done
+    fi
     touch "$stamp"
     ok "605 runtime stubs generated"
 }
