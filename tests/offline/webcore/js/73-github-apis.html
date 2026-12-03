@@ -1,8 +1,10 @@
 <!doctype html><script src="_check.js"></script>
 <div id="p"><b>old</b>text</div>
+<form id="f" action="about:blank"><input name="q" value="1"><button id="sb" type="submit">go</button><button id="nb" type="button">x</button></form>
 <script>
 // APIs GitHub's bundle requires (its "modern browser" check + console errors on 610):
-// Element.replaceChildren, crypto.randomUUID, reportError, performance.clearResourceTimings, isSecureContext.
+// Element.replaceChildren, crypto.randomUUID, reportError, performance.clearResourceTimings, isSecureContext,
+// AbortSignal.abort()/timeout(), HTMLFormElement.requestSubmit().
 var T = "73-github-apis";
 var p = document.getElementById("p"), recs = [];
 new MutationObserver(function (l) { recs = recs.concat(l); }).observe(p, { childList: true });
@@ -30,7 +32,20 @@ try { reportError(err); check("reportError dispatches error event", seen === err
 catch (e) { check("reportError", String(e), "no throw"); }
 check("clearResourceTimings", typeof performance.clearResourceTimings, "function");
 check("isSecureContext", typeof isSecureContext, "boolean");
+check("AbortSignal.abort()", AbortSignal.abort && AbortSignal.abort().aborted, "true");
+var timedOut = false;
+try { AbortSignal.timeout(50).addEventListener("abort", function () { timedOut = true; }); } catch (e) { check("AbortSignal.timeout", String(e), "no throw"); }
+var form = document.getElementById("f"), submits = [];
+form.addEventListener("submit", function (e) { submits.push(e.submitter ? e.submitter.id : "-"); e.preventDefault(); });
+try {
+  form.requestSubmit();
+  form.requestSubmit(document.getElementById("sb"));
+  check("requestSubmit fires submit", submits.length, "2");
+  try { form.requestSubmit(document.getElementById("nb")); check("non-submit submitter", "no throw", "TypeError"); }
+  catch (e) { check("non-submit submitter", e.name, "TypeError"); }
+} catch (e) { check("requestSubmit", String(e), "no throw"); }
 setTimeout(function () {
+  check("AbortSignal.timeout fired", timedOut, "true");
   check("resource entries", performance.getEntriesByType("resource").length > 0, "true");
   check("supportedEntryTypes has resource", (PerformanceObserver.supportedEntryTypes || []).indexOf("resource") >= 0, "true");
   check("mutation records", recs.length >= 2, "true");
