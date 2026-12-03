@@ -52,7 +52,10 @@ __attribute__((used)) extern const CFStringRef kCUIWidgetScrollBarTrackCorner = 
 
 // ---- CoreGraphics function stubs (newer CG APIs) ----
 void CGContextDrawConicGradient(CGContextRef, CGGradientRef, CGPoint, CGFloat) {}
-void CGContextDrawPathDirect(CGContextRef c, CGPathDrawingMode mode, CGPathRef, const void*) { if (c) CGContextDrawPath(c, mode); }
+// CGContextDrawPathDirect(context, mode, path, boundingBox) draws the GIVEN path. The earlier stub drew the context's
+// current (empty) path instead, so every GraphicsContext::fillPath/strokePath painted nothing on 10.6 (rounded borders,
+// SVG/canvas paths...).
+void CGContextDrawPathDirect(CGContextRef c, CGPathDrawingMode mode, CGPathRef path, const void*) { if (c && path) { CGContextBeginPath(c); CGContextAddPath(c, path); CGContextDrawPath(c, mode); } }
 bool CGFontRenderingGetFontSmoothingDisabled(void) { return false; }
 void CGIOSurfaceContextSetDisplayMask(CGContextRef, uint32_t) {}
 void CGPathAddUnevenCornersRoundedRect(void) {}
