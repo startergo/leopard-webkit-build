@@ -1,0 +1,44 @@
+<!doctype html><script src="_check.js"></script>
+<body><script>
+// Progressive (non-MSE) WebM playback: <video src>/<audio src>/<source> with VP9+Opus, VP8+Vorbis, Opus audio-only.
+// 610 had no player for plain media URLs at all (canPlayType "" for everything, play() -> NotSupportedError).
+var T = "85-progressive-webm", pending = 0;
+function done1() { if (--pending === 0) finish(T); }
+setTimeout(function () { if (!window.RESULT) { check("timeout", "pending " + pending, "0"); finish(T); } }, 18000);
+var probe = document.createElement("video");
+check("canPlayType webm vp9,opus", probe.canPlayType('video/webm; codecs="vp9, opus"') !== "", "true");
+check("canPlayType webm vp8,vorbis", probe.canPlayType('video/webm; codecs="vp8, vorbis"') !== "", "true");
+check("canPlayType audio/webm opus", document.createElement("audio").canPlayType('audio/webm; codecs="opus"') !== "", "true");
+check("canPlayType bogus", probe.canPlayType('video/x-bogus'), "");
+function playCheck(label, el, src, expectVideo) {
+  pending++;
+  var meta = false, finished = false;
+  el.muted = true; el.preload = "auto";
+  el.addEventListener("loadedmetadata", function () {
+    meta = true;
+    check(label + " duration", Math.abs(el.duration - (expectVideo ? 5 : 4)) < 0.3, "true");
+    if (expectVideo) check(label + " size", el.videoWidth + "x" + el.videoHeight, "320x240");
+  });
+  el.addEventListener("error", function () { if (finished) return; finished = true; check(label + " error", "code " + (el.error && el.error.code), "no error"); done1(); });
+  el.addEventListener("timeupdate", function () {
+    if (!finished && el.currentTime > 1.0) { finished = true; check(label + " metadata before playback", meta, "true"); done1(); }
+  });
+  if (src) el.src = src;
+  document.body.appendChild(el);
+  var p = el.play();
+  if (p && p.catch) p.catch(function (e) { if (finished) return; finished = true; check(label + " play()", e.name, "resolved"); done1(); });
+}
+playCheck("vp9+opus", document.createElement("video"), "media/vp9-opus.webm", true);
+playCheck("vp8+vorbis", document.createElement("video"), "media/vp8-vorbis.webm", true);
+playCheck("opus audio", document.createElement("audio"), "media/audio-opus.webm", false);
+// <source> selection: an unsupported/missing mp4 first, then webm -> must pick the webm.
+var v = document.createElement("video");
+v.innerHTML = '<source src="media/missing.mp4" type="video/mp4"><source src="media/vp9-opus.webm" type="video/webm">';
+pending++;
+v.addEventListener("loadedmetadata", function () { check("source fallback picks webm", /vp9-opus\.webm$/.test(v.currentSrc), "true"); done1(); });
+v.preload = "metadata"; document.body.appendChild(v); v.load();
+// Broken file: must fail with MEDIA_ERR_SRC_NOT_SUPPORTED (4) or DECODE (3), not hang.
+var b = document.createElement("video"); pending++;
+b.addEventListener("error", function () { check("broken file errors", b.error && (b.error.code === 4 || b.error.code === 3), "true"); done1(); });
+b.src = "media/broken.webm"; document.body.appendChild(b);
+</script>
