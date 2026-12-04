@@ -1136,8 +1136,34 @@ phase6_build() {
     cd "$BUILD_DIR"
 
     local NCPUS="$(sysctl -n hw.ncpu)"
-    local JOBS="$(( NCPUS * 9 / 10 ))"; [ "$JOBS" -ge 1 ] || JOBS=1
-    info "  Using -j${JOBS} (hw.ncpu=${NCPUS})"
+    # Memory-bound, not CPU-bound: a WebCore unified-source compile peaks at
+    # ~1.5-2.5 GB, and several worker gate builds at -j$((NCPUS*9/10)) each ran
+    # the 24 GB build Mac out of memory (2026-12-04). Size -j from RAM, use fewer
+    # jobs for worker/gate builds (WK_BROWSER_BUILD_DIR set), and let at most
+    # WK_BUILD_SLOTS (default 2) ninja builds run at once machine-wide.
+    # WK_NINJA_JOBS overrides the job count.
+    local MEM_GB="$(( $(sysctl -n hw.memsize) / 1073741824 ))"
+    local JOBS="$(( NCPUS * 9 / 10 ))"
+    local MEMJOBS="$(( MEM_GB / 3 ))"; [ "$JOBS" -le "$MEMJOBS" ] || JOBS="$MEMJOBS"
+    [ -z "${WK_BROWSER_BUILD_DIR:-}" ] || JOBS="$(( JOBS / 2 ))"
+    [ -z "${WK_NINJA_JOBS:-}" ] || JOBS="$WK_NINJA_JOBS"
+    [ "$JOBS" -ge 1 ] || JOBS=1
+    local SLOTS="${WK_BUILD_SLOTS:-2}" SLOT="" WAITED=0
+    while [ -z "$SLOT" ]; do
+        for i in $(seq 1 "$SLOTS"); do
+            local D="/tmp/wk-build-slot-$i"
+            if mkdir "$D" 2>/dev/null; then echo $$ > "$D/pid"; SLOT="$D"; break; fi
+            # stale slot: owner gone (killed build, reboot)
+            local OWNER="$(cat "$D/pid" 2>/dev/null)"
+            if [ -n "$OWNER" ] && ! kill -0 "$OWNER" 2>/dev/null; then rm -rf "$D"; fi
+        done
+        if [ -z "$SLOT" ]; then
+            [ $(( WAITED % 60 )) -ne 0 ] || info "  Waiting for a build slot (${SLOTS} builds already running)..."
+            sleep 10; WAITED=$(( WAITED + 10 ))
+        fi
+    done
+    trap 'rm -rf "'"$SLOT"'"' EXIT
+    info "  Using -j${JOBS} (hw.ncpu=${NCPUS}, ${MEM_GB} GB RAM, build slot ${SLOT##*-})"
     local BUILD_LOG="$BUILD_DIR/ninja-build.log"; rm -f "$BUILD_LOG"
 
     # Defensive re-scrub: CMake may auto-reconfigure between phase 5 and here
