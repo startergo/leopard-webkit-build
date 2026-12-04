@@ -30,11 +30,10 @@
 3. Do not touch MSE behaviour; progressive MP4/WebM behaviour unchanged.
 
 ## Base
-Start from sl-port-610-final AFTER the progressive-mp4 back-pressure work is merged (the supervisor will tell you in your
-inbox; if it is not yet merged, merge ffmpeg/progressive-mp4 into your branch first and keep up with it).
+Start from sl-port-610-final: the progressive-mp4 back-pressure, read-ahead and preload work is merged (12461ff36b).
 
 ## Tests (EXCEPTION to the read-only rule: write NEW files straight into the gate)
-../../../tests/offline/webcore/js/101-native-hls.html + media under js/media/hls/ (generate with ffmpeg: H.264+AAC, 30 s,
+../../../tests/offline/webcore/js/101-native-hls.html (run it with --only 101-native-hls) + media under js/media/hls/ (generate with ffmpeg: H.264+AAC, 30 s,
 4 s segments; one TS variant set, one fMP4 variant set with EXT-X-MAP, a master playlist with two variants + one HEVC
 variant that must be skipped + a separate AAC audio rendition, an AES-128 encrypted variant with a key file): plays,
 duration 30, videoWidth right, seek to 20 s resumes, A/V both advance, playlist text served as a progressive URL with a
