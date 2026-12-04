@@ -72,7 +72,7 @@ trap 'ssh -o BatchMode=yes "$HOST" "rm -rf $REMOTE/.run.lock" >/dev/null 2>&1; [
 RUN="cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 60; exec @ARGV' ./webprobe"
 fails=0; ran=0
 if [ "$SUITE" = js ] || [ "$SUITE" = all ]; then
-  ssh -o BatchMode=yes "$HOST" "cd $REMOTE && (python -m SimpleHTTPServer $PORT > /tmp/wkgate-http.log 2>&1 & echo \$! > /tmp/wkgate-http.pid); sleep 1"
+  ssh -o BatchMode=yes "$HOST" "cd $REMOTE && (python $REMOTE/js/rangeserver.py $PORT > /tmp/wkgate-http.log 2>&1 & echo \$! > /tmp/wkgate-http.pid); sleep 1"
   # Built-in ad blocker: allowlist the localhost host used by 91-adblock-allowlist, then warm the compiled-rule cache
   # once (a cold EasyList compile can take minutes on the test machine; the result is cached in ~/Library/Caches).
   ssh -o BatchMode=yes "$HOST" "defaults write webprobe LeopardAdBlockAllowlist -array localhost"

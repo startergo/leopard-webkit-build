@@ -1,0 +1,130 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>95-hsts</title>
+<!-- HSTS gate: the page is served from http://127.0.0.1:8642 (IP literal -> RFC 6797 says never upgrade).
+     Everything loaded over http here must STAY http (document, iframe, script, fetch, XHR, ws.url), redirects
+     received over http must keep working, and the Chromium preload list must upgrade well-known hosts (observed
+     through WebSocket.url, which is upgraded synchronously in WebSocket::connect before any connection is made).
+     Note: synchronous XHR is deliberately not exercised here (it hangs in the 10.6 test harness independently of HSTS). -->
+<script src="_check.js"></script>
+<script src="/js/ads/benign.js"></script>
+</head>
+<body>
+<script>
+(function () {
+  var T = "95-hsts", H = location.host, pending = 0, stepName = "?";
+  // sync(name, fn): run fn now.  async(name, fn, ms): fn receives fin(), to be called exactly once (a timeout finishes
+  // the step as a failure otherwise).  Every step decrements the pending counter; RESULT is set when all are done.
+  // ready is set once every step has been registered: sync steps finish immediately, so pending alone
+  // would hit 0 between two synchronous steps and finish() too early.
+  var ready = false;
+  function end() { pending -= 1; if (ready && pending <= 0 && !window.RESULT) finish(T); }
+  function sync(name, fn) { pending += 1; stepName = name; try { fn(); } catch (e) { check(name + " threw", e, "no exception"); } end(); }
+  function async(name, fn, ms) {
+    pending += 1; var ok = false;
+    var fin = function () { if (ok) return; ok = true; end(); };
+    setTimeout(function () { if (!ok) { ok = true; check(name + " timed out", "timed out", "finished"); end(); } }, ms || 3000);
+    function run(f) { return function () { stepName = name; try { f.apply(this, arguments); } catch (e) { check(name + " threw", e, "no exception"); fin(); } }; }
+    try { fn(fin, run); } catch (e) { check(name + " threw", e, "no exception"); fin(); }
+  }
+
+  // 1. The document itself: an IP-literal host is never upgraded by HSTS (RFC 6797 2.4 / 8.1.1).
+  sync("document", function () {
+    check("location.protocol", location.protocol, "http:");
+    check("location.port", location.port, "8642");
+    check("location.host", H, "127.0.0.1:8642");
+  });
+
+  // 2. Subresource via <script src> (CachedResourceLoader path): must load over plain http (an upgrade to https would
+  //    fail: there is no TLS server on this port).
+  sync("script", function () {
+    check("plain http <script> loaded", window.__benignLoaded, 1);
+  });
+
+  // 3. Subframe navigation (goes through FrameLoader::loadWithDocumentLoader like a typed URL).
+  async("iframe", function (fin, run) {
+    var f = document.createElement("iframe"); f.style.display = "none";
+    f.onload = run(function () {
+      var l = f.contentWindow.location;
+      check("iframe location.protocol", l.protocol, "http:");
+      check("iframe location.port", l.port, "8642");
+      check("iframe path", l.pathname, "/css/11-layer-statement.html");
+      fin();
+    });
+    f.onerror = run(function () { check("iframe onerror fired", 1, 0); fin(); });
+    f.src = "/css/11-layer-statement.html";
+    document.body.appendChild(f);
+  }, 4000);
+
+  // 4. fetch(): the request must be issued as http (no upgrade of the IP literal).
+  async("fetch", function (fin, run) {
+    fetch("/js/ads/benign.js").then(run(function (r) {
+      check("fetch ok", r.ok, true);
+      check("fetch status", r.status, 200);
+      check("fetch url", r.url, "http://" + H + "/js/ads/benign.js");
+      check("fetch redirected", r.redirected, false);
+      fin();
+    }), run(function (e) { check("fetch rejected", e, "resolved"); fin(); }));
+  }, 4000);
+
+  // 5. XMLHttpRequest, asynchronous (DocumentThreadableLoader / SubresourceLoader path): request and response URL stay http.
+  async("xhr", function (fin, run) {
+    var x = new XMLHttpRequest();
+    x.onload = run(function () {
+      check("async xhr status", x.status, 200);
+      check("async xhr responseURL", x.responseURL, "http://" + H + "/js/ads/benign.js");
+      fin();
+    });
+    x.onerror = run(function () { check("async xhr onerror fired", 1, 0); fin(); });
+    x.open("GET", "/js/ads/benign.js", true);
+    x.send(null);
+  }, 4000);
+
+  // 6. WebSocket: ws:// to an IP literal stays ws://.  close() while CONNECTING fails the channel, so no network is used.
+  sync("websocket-ip", function () {
+    var ws = new WebSocket("ws://" + H + "/js");
+    check("ws.url for IP literal", ws.url, "ws://" + H + "/js");
+    ws.close();
+  });
+
+  // 7. Redirect received over http (SimpleHTTPServer answers a directory without trailing slash with a 301): the redirect
+  //    target must pass DocumentLoader::willSendRequest unchanged (still http, IP literal not upgraded).
+  async("redirect", function (fin, run) {
+    fetch("/js/ads").then(run(function (r) {
+      check("redirected fetch ok", r.ok, true);
+      check("redirected fetch url", r.url, "http://" + H + "/js/ads/");
+      check("redirected flag", r.redirected, true);
+      fin();
+    }), run(function (e) { check("redirected fetch rejected", e, "resolved"); fin(); }));
+  }, 4000);
+
+  // 8. Preload list (WebSocket.url is upgraded synchronously in WebSocket::connect, before connecting).
+  sync("preload", function () {
+    // [input ws URL, expected ws.url]. Default ports are not serialized (ws://h:80/ == ws://h/, wss://h:443/ == wss://h/);
+    // an explicit non-default port is kept while the scheme is upgraded (RFC 6797 8.3).
+    var hits = [["ws://nytimes.com/", "wss://nytimes.com/"], ["ws://nytimes.com:80/", "wss://nytimes.com/"],
+                ["ws://nytimes.com:8080/", "wss://nytimes.com:8080/"], ["ws://www.nytimes.com/", "wss://www.nytimes.com/"],
+                ["ws://github.com/", "wss://github.com/"], ["ws://gist.github.com/", "wss://gist.github.com/"],
+                ["ws://google.com/", "wss://google.com/"], ["ws://www.google.com/", "wss://www.google.com/"]];
+    var misses = ["ws://localhost/", "ws://127.0.0.1/", "ws://hsts-not-preloaded.test/"];
+    for (var i = 0; i < hits.length; i++) {
+      var ws = new WebSocket(hits[i][0]);
+      check("preload " + hits[i][0], ws.url, hits[i][1]);
+      ws.close();
+    }
+    for (var j = 0; j < misses.length; j++) {
+      var w2 = new WebSocket(misses[j]);
+      check("no upgrade " + misses[j], w2.url, misses[j]);
+      w2.close();
+    }
+  });
+
+  ready = true;
+  if (pending <= 0) finish(T);
+  watchdog(T, 9000);
+})();
+</script>
+</body>
+</html>
