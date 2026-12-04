@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"><title>97 progressive range slow</title><script src="_check.js"></script></head>
+<body><script>
+// Progressive range mode while the whole-file download is still running (rangeserver.py "?slow" = ~256 KB/s, so the
+// 1 MB files take ~4 s to arrive). Regression for the nytimes.com crash: the demuxer accepted the window already in place
+// (the initial download at base 0) as the answer to its range request for the end of the file, set its read cursor far
+// past the end of the ring, and the next ring compaction removed more bytes than the ring held (EXC_BAD_ACCESS).
+// a) tail-moov MP4 (moov after mdat): must reach metadata through a range fetch of the tail and then play.
+// b) seek to 25 s while the download is in progress (mp4 and webm): must resume past 25.5 s.
+var T = "97-progressive-range-slow", pending = 0;
+function done1() { if (--pending === 0) finish(T); }
+setTimeout(function () { if (!window.RESULT) { check("timeout", "pending " + pending, "0"); finish(T); } }, 25000);
+function playCheck(label, src) {
+  pending++;
+  var el = document.createElement("video"), finished = false, t0 = (new Date()).getTime();
+  el.muted = true; el.preload = "auto";
+  function fail(name, actual) { if (finished) return; finished = true; check(label + " " + name, actual, "ok"); done1(); }
+  el.addEventListener("loadedmetadata", function () { check(label + " duration", Math.abs(el.duration - 30) < 0.5, "true"); });
+  el.addEventListener("error", function () { fail("error", "code " + (el.error && el.error.code)); });
+  el.addEventListener("timeupdate", function () {
+    if (finished || el.currentTime <= 1.5) return;
+    finished = true;
+    check(label + " playing (>1.5s) before the full download (~4 s) + slack: " + ((new Date()).getTime() - t0) + " ms", ((new Date()).getTime() - t0) < 9000, "true");
+    done1();
+  });
+  el.src = src; document.body.appendChild(el);
+  var p = el.play();
+  if (p && p.catch) p.catch(function (e) { fail("play()", e.name); });
+}
+function seekCheck(label, src) {
+  pending++;
+  var el = document.createElement("video"), finished = false, seekAt = -1;
+  el.muted = true; el.preload = "auto";
+  function fail(name, actual) { if (finished) return; finished = true; check(label + " " + name, actual, "ok"); done1(); }
+  el.addEventListener("loadedmetadata", function () { seekAt = (new Date()).getTime(); el.currentTime = 25; });
+  el.addEventListener("error", function () { fail("error", "code " + (el.error && el.error.code)); });
+  el.addEventListener("timeupdate", function () {
+    if (finished || seekAt < 0 || el.currentTime <= 25.5) return;
+    finished = true;
+    check(label + " resumed past 25.5 s within 10 s", ((new Date()).getTime() - seekAt) < 10000, "true");
+    done1();
+  });
+  el.src = src; document.body.appendChild(el);
+  var p = el.play();
+  if (p && p.catch) p.catch(function (e) { fail("play()", e.name); });
+}
+playCheck("tail-moov mp4", "media/mp4/range30-tailmoov.mp4?slow");
+seekCheck("mp4 seek", "media/mp4/range30.mp4?slow");
+seekCheck("webm seek", "media/range30.webm?slow");
+</script></body></html>
