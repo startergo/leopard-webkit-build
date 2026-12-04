@@ -1362,8 +1362,11 @@ AUDIT_EOF
 PLIST_EOF
     echo -n "APPLwbkt" > "$APP/Contents/PkgInfo"
 
-    # Launcher: redirect Safari to our frameworks via DYLD_FRAMEWORK_PATH.
-    cat > "$MACOS_DIR/WebKit" <<'LAUNCHER_EOF'
+    # Launcher: redirect Safari to our frameworks via DYLD_FRAMEWORK_PATH. The logic lives in a script in
+    # Resources; Contents/MacOS/WebKit is a tiny native x86_64 binary that runs it. [leopard] 10.6
+    # LaunchServices cannot determine the architecture of a script executable and badged the app with
+    # the "not supported" sign in Finder/Dock.
+    cat > "$RES_DIR/launch.sh" <<'LAUNCHER_EOF'
 #!/bin/bash
 cd "$(dirname "$0")"
 OS_X_VERSION=$(sw_vers -productVersion | cut -d. -f1,2)
@@ -1377,7 +1380,32 @@ export DYLD_FALLBACK_LIBRARY_PATH="/usr/lib:/usr/local/lib"
 # pinned to x86_64 to match our frameworks.
 exec arch -x86_64 "/Applications/Safari.app/Contents/MacOS/Safari"
 LAUNCHER_EOF
-    chmod +x "$MACOS_DIR/WebKit"
+    chmod +x "$RES_DIR/launch.sh"
+    cat > "$BUILD_DIR/webkit_launcher.c" <<'LAUNCHC_EOF'
+#include <limits.h>
+#include <libgen.h>
+#include <mach-o/dyld.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(int argc, char **argv)
+{
+    char exe[PATH_MAX], real[PATH_MAX], script[PATH_MAX];
+    uint32_t size = sizeof(exe);
+    if (_NSGetExecutablePath(exe, &size) || !realpath(exe, real))
+        return 1;
+    snprintf(script, sizeof(script), "%s/../Resources/launch.sh", dirname(real));
+    execl("/bin/bash", "bash", script, (char *)0);
+    perror("WebKit launcher: exec /bin/bash");
+    return 1;
+}
+LAUNCHC_EOF
+    clang -target x86_64-apple-macos10.6 -arch x86_64 -isysroot "$SDK_DIR" -mmacosx-version-min=10.6 -Os \
+        -o "$MACOS_DIR/WebKit" "$BUILD_DIR/webkit_launcher.c" || { err "WebKit.app launcher build failed"; exit 1; }
+    # App icon: WebKit's own launcher icon (Tools/WebKitLauncher, the WebKit nightly compass).
+    cp "$SOURCE_DIR/Tools/WebKitLauncher/webkit.icns" "$RES_DIR/webkit.icns" 2>/dev/null \
+        || warn "webkit.icns not found in the source tree; the app keeps a generic icon"
 
     info "  Copying frameworks..."
     local SRC_JSC="$BUILD_DIR/lib/JavaScriptCore.framework"
