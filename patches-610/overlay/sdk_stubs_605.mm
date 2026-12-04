@@ -373,10 +373,23 @@ const char* NSPopUpMenuPopupButtonWidget = "popup";
 float NSPopUpMenuPopupButtonBounds[4] = {0, 0, 100, 24};
 float NSPopUpMenuPopupButtonLabelOffset = 0;
 float NSPopUpMenuPopupButtonSize[2] = {100, 24};
-float _NSElasticDeltaForTimeDelta(float axis, float delta, float velocity, float size) { (void)axis; (void)velocity; (void)size; return delta; }
-float _NSElasticDeltaForReboundDelta(float delta) { return delta; }
-float _NSReboundDeltaForElasticDelta(float delta) { return delta; }
-void NSInitializeCGFocusRingStyleForTime(int *style, float time, int *color, int *enabled) { (void)time; if (style) *style = 0; if (enabled) *enabled = 0; }
+/* [leopard] Signatures must match the SPI WebKit calls (PAL NSScrollViewSPI.h / NSGraphicsSPI.h): CGFloat is a
+ * double on x86_64, and the old float / 4-argument versions read the wrong registers. The rubber-band maths is
+ * WebKit's own non-AppKit fallback (ScrollController, other ports): critically damped return to rest. */
+static const double leopardRubberbandStiffness = 20;
+static const double leopardRubberbandAmplitude = 0.31;
+static const double leopardRubberbandPeriod = 1.6;
+double _NSElasticDeltaForTimeDelta(double initialPosition, double initialVelocity, double elapsedTime)
+{
+    double dampening = exp((-elapsedTime * leopardRubberbandStiffness) / leopardRubberbandPeriod);
+    return (initialPosition + (-initialVelocity * elapsedTime * leopardRubberbandAmplitude)) * dampening;
+}
+double _NSElasticDeltaForReboundDelta(double delta) { return delta / leopardRubberbandStiffness; }
+double _NSReboundDeltaForElasticDelta(double delta) { return delta * leopardRubberbandStiffness; }
+/* Real SPI: BOOL NSInitializeCGFocusRingStyleForTime(NSFocusRingPlacement, CGFocusRingStyle*, NSTimeInterval).
+ * The old stub took (int*, float, int*, int*) and zeroed through whatever was in the third argument register.
+ * 10.6 AppKit has no such function; callers initialize the style themselves on 10.6. Touch nothing. */
+signed char NSInitializeCGFocusRingStyleForTime(unsigned long placement, void *style, double time) { (void)placement; (void)style; (void)time; return 0; }
 } /* extern "C" */
 
 /* NSAccessibilityPostNotificationWithUserInfo — public accessibility C function
@@ -456,14 +469,8 @@ extern "C" CGRect CTLineGetBoundsWithOptions(CTLineRef line, CTLineBoundsOptions
 #endif
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 1070
-/* IONotificationPortSetDispatchQueue — IOKit (10.6 runtime symbol but not in the
- * 10.6 SDK headers on some toolchains). PowerObserverMac.cpp uses it to bind the
- * power-state notification port to a dispatch queue. Provide a no-op stub; the
- * power-state change notifications are delivered via the run loop instead. */
-typedef struct IONotificationPort *IONotificationPortRef;
-extern "C" void IONotificationPortSetDispatchQueue(IONotificationPortRef notify, dispatch_queue_t queue) {
-    (void)notify; (void)queue;
-}
+/* [leopard] IONotificationPortSetDispatchQueue: 10.6 IOKit exports the real function (the 10.6 C-symbol universe
+ * lists it). The former no-op stub here shadowed it and PowerObserverMac never received sleep/wake. Removed. */
 #endif
 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED < 1090
