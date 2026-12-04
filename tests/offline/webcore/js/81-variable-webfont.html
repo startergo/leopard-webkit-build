@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta charset="utf-8"><title>81 variable webfont</title><script src="_check.js"></script>
+<style>@font-face { font-family: VarFont; src: url(fonts/wptvar.woff2) format("woff2"), url(fonts/wptvar.ttf) format("truetype"); }
+p { font-family: VarFont, Helvetica; font-size: 30px; } b { font-weight: 700; }</style></head>
+<body><p id="t">PASS <b>bold</b> <span style="font-weight:300">light</span></p><script>
+// Variable web fonts (fvar table) crashed 10.6: CTFontCreateWithGraphicsFont -> CGFontCreateWithVariations -> FontParser
+// TFPFont copy -> CFRetain(NULL) (EXC_BREAKPOINT; YouTube, once WOFF2 decoding worked). The page must lay out and
+// render text (fallback is fine) without crashing; the harness only gets a result if the process survives.
+var T = "81-variable-webfont";
+setTimeout(function () { if (!window.RESULT) { check("timeout", "pending", "0"); finish(T); } }, 10000);
+document.fonts.load("30px VarFont").then(function () {}, function () {}).then(function () {
+  setTimeout(function () {
+    var w = document.getElementById("t").getBoundingClientRect().width;
+    check("text laid out (width > 0)", w > 0, "true");
+    var c = document.createElement("canvas").getContext("2d"); c.font = "bold 30px VarFont"; c.fillText("x", 1, 20);
+    check("canvas text with the variable face", c.measureText("PASS").width > 0, "true");
+    finish(T);
+  }, 300);
+});
+</script></body></html>
