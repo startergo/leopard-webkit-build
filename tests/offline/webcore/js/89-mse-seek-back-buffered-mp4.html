@@ -1,0 +1,42 @@
+<!doctype html><script>
+// Same test as 88-mse-seek-back-buffered.html, for YouTube's OTHER container: fragmented MP4
+// (H.264 Constrained Baseline 3.1 + AAC-LC) in 2 s DASH segments instead of WebM. Buffer 0-4 s,
+// play, seek to 13 s and append 12-16 s, then seek BACK to 1 s, which is still buffered: the
+// page does not re-append it, so the backend must replay the track buffers. Playback must
+// advance past 1.6 s. Media: Tools/LeopardMSETests/media/seek-mp4/{v,a}-init.m4s + {v,a}-01..10.m4s
+// (ffmpeg: testsrc2 640x360@30, libx264 -g 60 so every segment starts with an IDR; sine 440 Hz
+// AAC 96k). Deploy with: cp 89-*.html tests/offline/webcore/js/; cp -r media/seek-mp4 tests/offline/webcore/js/media/
+// (the _check.js helpers are inlined so the page also works without the shared file).
+var __fails = [], __errs = [];
+window.onerror = function (m) { __errs.push(String(m)); };
+function check(name, actual, expected) { if (String(actual) !== String(expected)) __fails.push(name + ": got '" + actual + "' expected '" + expected + "'"); }
+function finish(test) { window.RESULT = __fails.length ? "FAIL " + test + " | " + __fails.join(" | ") : "PASS " + test; }
+</script>
+<body><script>
+var T = "89-mse-seek-back-buffered-mp4", v, ms, vsb, asb, phase = "start";
+setTimeout(function () { if (!window.RESULT) { check("timeout", "phase=" + phase + " t=" + (v && v.currentTime.toFixed(2)) + " rs=" + (v && v.readyState), "done"); finish(T); } }, 25000);
+function get(u) { return fetch("media/seek-mp4/" + u + ".m4s").then(function (r) { if (!r.ok) throw new Error(u + " HTTP " + r.status); return r.arrayBuffer(); }); }
+function append(sb, buf) { return new Promise(function (res, rej) { function e() { sb.removeEventListener("updateend", e); res(); } function err() { rej(new Error("appendBuffer error code " + (sb.error && sb.error.code))); } sb.addEventListener("updateend", e); sb.addEventListener("error", err); sb.appendBuffer(buf); }); }
+function feed(sb, prefix, list) { return list.reduce(function (p, n) { return p.then(function () { return get(prefix + n); }).then(function (b) { return append(sb, b); }); }, Promise.resolve()); }
+function fail(stage, e) { check(stage, String(e && e.message || e), "no throw"); finish(T); }
+try {
+  v = document.createElement("video"); v.muted = true; ms = new MediaSource();
+  v.src = URL.createObjectURL(ms); document.body.appendChild(v);
+  ms.addEventListener("sourceopen", function () {
+    ms.duration = 20;
+    vsb = ms.addSourceBuffer('video/mp4; codecs="avc1.42C01F"'); asb = ms.addSourceBuffer('audio/mp4; codecs="mp4a.40.2"');
+    Promise.all([feed(vsb, "v-", ["init", "01", "02"]), feed(asb, "a-", ["init", "01", "02"])]).then(function () {
+      phase = "play"; var p = v.play(); if (p && p.catch) p.catch(function (e) { fail("play()", e); });
+    }).catch(function (e) { fail("append", e); });
+  });
+  v.addEventListener("seeking", function () {
+    if (phase === "seek-fwd" && !v._fed) { v._fed = true;
+      Promise.all([feed(vsb, "v-", ["07", "08"]), feed(asb, "a-", ["07", "08"])]).catch(function (e) { fail("append-after-seek", e); }); }
+  });
+  v.addEventListener("timeupdate", function () {
+    if (phase === "play" && v.currentTime > 0.5) { phase = "seek-fwd"; v.currentTime = 13; return; }
+    if (phase === "seek-fwd" && v.currentTime > 14) { check("forward seek into unbuffered range resumed", true, "true"); phase = "seek-back"; v.currentTime = 1; return; }
+    if (phase === "seek-back" && v.currentTime > 1.6 && v.currentTime < 4) { check("backward seek into buffered range resumed", true, "true"); phase = "done"; finish(T); }
+  });
+} catch (e) { fail("MSE", e); finish(T); }
+</script>
