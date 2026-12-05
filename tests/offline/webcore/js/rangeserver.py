@@ -9,12 +9,17 @@
 # log: {"range": Range header or "", "status": 200/206, "sent": bytes written, "len": body length, "done": whether the
 # whole body was written}. "done" is false when the client dropped the connection (the loader suspending a download).
 # "/__log?name=X" answers the log as JSON, "/__reset" clears every log (page 99).
+# A "?trunc1" query answers the FIRST request for that file with the full Content-Length but only 1 body byte, then
+# closes the connection (what Akamai does to Apple HLS segments now and then); later requests are served normally.
+# "/__reset" re-arms it (page 112). "?hang1" is the same, except that the connection is then held open, silent, for
+# 25 s (headers and one byte, then nothing: page 113).
 import os, re, sys, json, threading, time
 from SimpleHTTPServer import SimpleHTTPRequestHandler
 from urlparse import urlparse, parse_qs
 
 RANGE_RE = re.compile(r'^bytes=(\d*)-(\d*)$')
 LOGS = {}
+TRUNCATED = set()
 LOG_LOCK = threading.Lock()
 
 def query_name(path):
@@ -59,6 +64,7 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
         if route.startswith('__reset'):
             with LOG_LOCK:
                 LOGS.clear()
+                TRUNCATED.clear()
             self.send_response(200)
             self.send_header('Content-Type', 'text/plain')
             self.send_header('Content-Length', '2')
@@ -87,6 +93,22 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
                     f.close()
                     self.range = None
                     return
+        if (self.is_trunc1() or self.is_hang1()) and os.path.isfile(path):
+            with LOG_LOCK:
+                first_time = path not in TRUNCATED
+                TRUNCATED.add(path)
+            if first_time:
+                f = open(path, 'rb')
+                self.send_response(200)
+                self.send_header('Content-Type', self.guess_type(path))
+                self.send_header('Content-Length', str(os.path.getsize(path)))
+                self.end_headers()
+                self.wfile.write(f.read(1)); self.wfile.flush()
+                f.close()
+                if self.is_hang1():
+                    time.sleep(25)
+                self.close_connection = 1
+                return
         if (self.is_slow() or entry is not None) and os.path.isfile(path):
             # Throttled whole-file answer (200) so pages can exercise "the download is still in progress".
             # Named requests (page 99) take this path too so that the request log sees the bytes actually written.
@@ -100,6 +122,12 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
             f.close()
             return
         SimpleHTTPRequestHandler.do_GET(self)
+
+    def is_hang1(self):
+        return '?' in self.path and 'hang1' in self.path.split('?', 1)[1]
+
+    def is_trunc1(self):
+        return '?' in self.path and 'trunc1' in self.path.split('?', 1)[1]
 
     def is_slow(self):
         # "?slow" on the URL throttles the body to ~256 KB/s (64 KB every 0.25 s).

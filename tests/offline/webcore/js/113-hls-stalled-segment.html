@@ -1,0 +1,25 @@
+<!doctype html><script>
+// 113-hls-stalled-segment.html - a segment response that stops: headers and one byte, then the connection stays open
+// and silent (Akamai, events-delivery.apple.com). The loader's one request slot was held forever and playback froze
+// at the end of what was buffered (Apple keynote at 84 s). The loader must abandon a request that receives nothing
+// for 10 s and retry it. Media: media/hls/fmp4bare/bare-hang.m3u8 (seg001 carries ?hang1: its first request hangs
+// for 25 s). Asserts playback gets past seg001 (currentTime > 6 s).
+var __fails = [], ev = [];
+function check(n, a, e) { if (String(a) !== String(e)) __fails.push(n + ": got '" + a + "' expected '" + e + "'"); }
+function finish() { if (window.RESULT) return; window.RESULT = (__fails.length ? "FAIL 113-hls-stalled-segment | " + __fails.join(" | ") : "PASS 113-hls-stalled-segment") + " EV[" + ev.join(" ") + "]"; }
+function start() {
+  var v = document.createElement("video"); v.muted = true; v.src = "media/hls/fmp4bare/bare-hang.m3u8"; document.body.appendChild(v);
+  ["loadedmetadata", "playing", "waiting", "stalled", "error", "ended"].forEach(function (n) { v.addEventListener(n, function () { ev.push(n + "@" + v.currentTime.toFixed(1)); }); });
+  v.addEventListener("loadedmetadata", function () { var p = v.play(); if (p && p.catch) p.catch(function (e) { check("play()", e.name, "resolve"); finish(); }); });
+  var t0 = Date.now(), iv = setInterval(function () {
+    if (v.currentTime > 6 || Date.now() - t0 > 18500) {
+      clearInterval(iv);
+      check("plays past the stalled segment (currentTime " + v.currentTime.toFixed(1) + " > 6)", v.currentTime > 6, true);
+      check("no media error", v.error ? v.error.code : "none", "none"); finish();
+    }
+  }, 250);
+}
+</script><body><script>
+var x = new XMLHttpRequest(); x.open("GET", "/__reset", true); x.onload = x.onerror = start; x.send();
+setTimeout(function () { check("timeout", "not finished", "done"); finish(); }, 19500);
+</script>
