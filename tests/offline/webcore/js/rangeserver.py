@@ -34,6 +34,10 @@ class RangeRequestHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         # Advertise range support on every response (the loader keys off this on the initial 200).
         self.send_header('Accept-Ranges', 'bytes')
+        # "?cache" marks the response cacheable like a CDN does (NYT vp.nyt.com), to catch a cached 206 body being
+        # handed back for a later Range request of the same URL (page 104).
+        if '?' in self.path and 'cache' in self.path.split('?', 1)[1]:
+            self.send_header('Cache-Control', 'public, max-age=3600')
         SimpleHTTPRequestHandler.end_headers(self)
 
     def do_GET(self):
