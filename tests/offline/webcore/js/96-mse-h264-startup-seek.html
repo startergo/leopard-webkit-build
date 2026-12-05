@@ -34,6 +34,7 @@ function quality() {
   if (v.webkitDecodedFrameCount !== undefined) return "decoded=" + v.webkitDecodedFrameCount + " dropped=" + v.webkitDroppedFrameCount;
   return "n/a";
 }
+function frames() { var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : (v.webkitDecodedFrameCount || 0); }
 function feed(sb, prefix, list) { return list.reduce(function (p, n) { return p.then(function () { return get(prefix + n + ".m4s"); }).then(function (b) { return append(sb, b); }); }, (sb._init ? Promise.resolve() : get(prefix + "init.mp4").then(function (b) { sb._init = 1; return append(sb, b); }))); }
 try {
   v = document.createElement("video"); v.muted = true; ms = new MediaSource();
@@ -50,7 +51,10 @@ try {
       v.addEventListener("seeked", function () {
         phase = "rate"; lastT = v.currentTime; lastW = performance.now(); t0 = lastW;
         log("seeked@" + v.currentTime.toFixed(3));
-        var q0 = quality(); setTimeout(function () { log("+1s:" + quality() + " t=" + v.currentTime.toFixed(2)); }, 1000); setTimeout(function () { log("+2s:" + quality() + " t=" + v.currentTime.toFixed(2)); }, 2000);
+        setTimeout(function () { log("+1s:" + quality() + " t=" + v.currentTime.toFixed(2)); }, 1000); setTimeout(function () { log("+2s:" + quality() + " t=" + v.currentTime.toFixed(2)); }, 2000);
+        // The picture must move right away: with the seek flush + replay the demuxer can drop every
+        // replayed frame before it is decoded (total stays flat) while the audio clock runs.
+        var f0 = frames(); setTimeout(function () { var f1 = frames(); log("pic+" + (f1 - f0)); check("picture advances after startup-seek (total " + f0 + " -> " + f1 + ", +" + (f1 - f0) + " in 1.5 s)", f1 - f0 >= 5, true); }, 1500);
         var p = v.play(); if (p && p.catch) p.catch(function (e) { fail("play()", e); });
       });
     }).catch(function (e) { fail("append", e); });

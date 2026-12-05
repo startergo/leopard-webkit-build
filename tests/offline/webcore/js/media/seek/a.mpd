@@ -14,14 +14,9 @@
 	</ServiceDescription>
 	<Period id="0" start="PT0.0S">
 		<AdaptationSet id="0" contentType="audio" startWithSAP="1" segmentAlignment="true" bitstreamSwitching="true">
-			<Representation id="0" mimeType="audio/webm" codecs="opus" bandwidth="48000" audioSamplingRate="48000">
+			<Representation id="0" mimeType="audio/webm" codecs="opus" bandwidth="70374" audioSamplingRate="48000">
 				<AudioChannelConfiguration schemeIdUri="urn:mpeg:dash:23003:3:audio_channel_configuration:2011" value="1" />
-				<SegmentTemplate timescale="1000" initialization="a-init.webm" media="a-$Number%02d$.webm" startNumber="1">
-					<SegmentTimeline>
-						<S t="0" d="2001" />
-						<S d="2000" r="8" />
-						<S d="7" />
-					</SegmentTimeline>
+				<SegmentTemplate timescale="1000000" duration="2000000" initialization="a-init.webm" media="a-$Number%02d$.webm" startNumber="1">
 				</SegmentTemplate>
 			</Representation>
 		</AdaptationSet>

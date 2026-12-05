@@ -1,0 +1,44 @@
+<!doctype html><script src="_check.js"></script>
+<body><script>
+// YouTube-shaped MSE (VP9 + Opus, separate SourceBuffers, 2 s DASH WebM segments) fed like YouTube: segments are
+// appended progressively while playing (~4 s ahead), never all at once. Seek forward INSIDE the buffered range at 1 s,
+// keep playing past the replayed data into segments appended AFTER the seek, then seek back inside buffered and play on.
+// Regression (2026-12-04, YouTube): after a seek inside buffered data playback ran fine until the replay was used up,
+// then video (and audio) froze while the clock/timeline kept going. Asserts the picture keeps advancing in every window.
+var T = "105-mse-seek-then-live", v, ms, vsb, asb, next = 1, feeding = false, phase = "start", marks = [], lastF = 0, lastT = 0;
+setTimeout(function () { if (!window.RESULT) { check("timeout", "phase=" + phase + " t=" + (v && v.currentTime.toFixed(2)) + " frames=" + frames() + " next=" + next, "done"); finish(T); } }, 40000);
+function get(u) { return fetch("media/seek/" + u).then(function (r) { return r.arrayBuffer(); }); }
+function append(sb, buf) { return new Promise(function (res) { function e() { sb.removeEventListener("updateend", e); res(); } sb.addEventListener("updateend", e); sb.appendBuffer(buf); }); }
+function seg(n) { return (n < 10 ? "0" : "") + n; }
+function frames() { if (!v || !v.getVideoPlaybackQuality) return -1; var q = v.getVideoPlaybackQuality(); return q.totalVideoFrames - q.droppedVideoFrames; }
+function feedAhead() {
+  if (feeding || next > 10) return;
+  var end = vsb.buffered.length ? vsb.buffered.end(vsb.buffered.length - 1) : 0;
+  if (end - v.currentTime > 4) return;
+  feeding = true; var n = next++;
+  Promise.all([get("v-" + seg(n) + ".webm").then(function (b) { return append(vsb, b); }), get("a-" + seg(n) + ".webm").then(function (b) { return append(asb, b); })])
+    .then(function () { feeding = false; if (n === 10) { try { ms.endOfStream(); } catch (e) {} } });
+}
+function window_(label) { var f = frames(), t = v.currentTime, df = f - lastF, dt = t - lastT; marks.push(label + ":+" + df + "f/" + dt.toFixed(1) + "s"); check(label + ": picture advanced (" + df + " frames over " + dt.toFixed(1) + " s media)", df >= dt * 30 * 0.6, "true"); lastF = f; lastT = t; }
+try {
+  v = document.createElement("video"); v.muted = true; ms = new MediaSource(); v.src = URL.createObjectURL(ms); document.body.appendChild(v);
+  ms.addEventListener("sourceopen", function () {
+    ms.duration = 20;
+    vsb = ms.addSourceBuffer('video/webm; codecs="vp9"'); asb = ms.addSourceBuffer('audio/webm; codecs="opus"');
+    Promise.all([get("v-init.webm").then(function (b) { return append(vsb, b); }), get("a-init.webm").then(function (b) { return append(asb, b); })]).then(function () {
+      var first = [1, 2, 3]; next = 4;
+      return first.reduce(function (p, n) { return p.then(function () { return Promise.all([get("v-" + seg(n) + ".webm").then(function (b) { return append(vsb, b); }), get("a-" + seg(n) + ".webm").then(function (b) { return append(asb, b); })]); }); }, Promise.resolve());
+    }).then(function () { phase = "play"; var p = v.play(); if (p && p.catch) p.catch(function (e) { check("play()", e.name, "resolved"); finish(T); }); });
+  });
+  setInterval(function () { if (vsb && phase !== "start") feedAhead(); }, 200);
+  v.addEventListener("timeupdate", function () {
+    var t = v.currentTime;
+    if (phase === "play" && t > 1.0) { phase = "fwd"; v.currentTime = 4.5; return; }                // inside 0-6 s
+    if (phase === "fwd" && t > 4.6) { phase = "fwd-run"; lastF = frames(); lastT = t; return; }
+    if (phase === "fwd-run" && t > 7.0) { window_("replayed data after forward seek"); phase = "live"; return; }
+    if (phase === "live" && t > 11.0) { window_("segments appended after the seek (live)"); phase = "back"; v.currentTime = 8.5; return; }
+    if (phase === "back" && t > 8.6 && t < 10.5) { phase = "back-run"; lastF = frames(); lastT = t; return; }
+    if (phase === "back-run" && t > 13.5) { window_("after seek back, through live data"); phase = "done"; marks.push("EV"); window.MARKS = marks.join(" "); finish(T); }
+  });
+} catch (e) { check("MSE", String(e), "no throw"); finish(T); }
+</script>
