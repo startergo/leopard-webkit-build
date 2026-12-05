@@ -85,3 +85,10 @@ Commit by explicit path. Never `--clean` with uncommitted work.
 Page 108 PASS 3 runs in a row on macmini with a real Widevine challenge logged; no new FAILs vs baseline.
 Then FINAL REPORT (first line `FINAL REPORT`): design, files, what was ported from PowerFox (commits), CDM
 interface version negotiated, challenge length, sandbox findings, gate output, what Stage 2 needs.
+
+## Supervisor note (2026-12-05 18:10) — your CommonCryptoSPI.h / CCStatus failure was NOT yours
+build_610.sh now defaults WK_WEB_CRYPTO=ON (Web Crypto merged to main with a 10.6 portable backend). Your branch was
+based on main from before that merge, so your build compiled upstream's 10.7+ crypto/mac code. The supervisor has
+merged current main (incl. Source/WebCore/crypto/mac/PortableCrypto.*) into your branch; the CCStatus errors should
+be gone. Rebuild and continue from your ledger's next step. Do not touch Source/WebCore/crypto/**.
+Main also gained gate pages 109/110 (HLS) — they must stay PASS.
