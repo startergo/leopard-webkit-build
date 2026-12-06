@@ -1,7 +1,7 @@
 <!DOCTYPE html><html><head><meta charset="utf-8"><title>eme-clearkey-cenc</title></head><body><script>
 // 114 - EME stage 3: play CENC ('cenc', AES-CTR) encrypted fMP4 (H.264 High + AAC-LC) through the FFmpeg MSE
 // backend with in-process ClearKey. Served from http://127.0.0.1:8642 (secure context), evaluated by webprobe
-// (window.RESULT). Media: media/eme/cenc (tools/make_cenc_media.sh), one key, KID 1001...0f, key 0001...0f.
+// (window.RESULT). Media: media/eme/cenc (tools/make_cenc_media.sh; ffmpeg native CENC muxing, video 8 x 1 s + audio 4 x 2 s fragments), one key, KID 1001...0f, key 0001...0f.
 // What must happen: append -> demuxer reports the ClearKey pssh -> 'encrypted' (initDataType 'cenc') ->
 // generateRequest('cenc') -> 'message' -> update(JWK) -> keystatuseschange 'usable' -> held packets resume ->
 // video plays with frames decoded and no decode errors (corruptedVideoFrames stays 0).
@@ -112,12 +112,14 @@ step("append", function () {
   function get(u) { return fetch("media/eme/cenc/" + u).then(function (r) { if (!r.ok) throw new Error(u + " HTTP " + r.status); return r.arrayBuffer(); }); }
   function append(sb, buf) { return new Promise(function (res, rej) { function e() { sb.removeEventListener("updateend", e); sb.removeEventListener("error", x); res(); } function x() { sb.removeEventListener("updateend", e); sb.removeEventListener("error", x); rej(new Error("append error")); } sb.addEventListener("updateend", e); sb.addEventListener("error", x); sb.appendBuffer(buf); }); }
   function feed(sb, prefix, list, ext) { return list.reduce(function (p, n) { return p.then(function () { return get(prefix + n + ext); }).then(function (b) { return append(sb, b); }); }, Promise.resolve()); }
-  // Interleave so the audio init lands early: video init + first segment, audio init + first segment, then the rest.
+  // Interleave in presentation order (video: 8 x 1 s fragments, audio: 4 x 2 s): v-init, a-init, v-1, v-2, a-1, ...
   return get("v-init.mp4").then(function (b) { return append(vsb, b); })
-    .then(function () { return feed(vsb, "v-", ["1"], ".m4s"); })
     .then(function () { return get("a-init.mp4").then(function (b) { return append(asb, b); }); })
+    .then(function () { return feed(vsb, "v-", ["1", "2"], ".m4s"); })
     .then(function () { return feed(asb, "a-", ["1"], ".m4s"); })
-    .then(function () { return Promise.all([feed(vsb, "v-", ["2", "3", "4"], ".m4s"), feed(asb, "a-", ["2", "3", "4", "5"], ".m4s")]); })
+    .then(function () { return feed(vsb, "v-", ["3", "4"], ".m4s"); })
+    .then(function () { return feed(asb, "a-", ["2"], ".m4s"); })
+    .then(function () { return Promise.all([feed(vsb, "v-", ["5", "6", "7", "8"], ".m4s"), feed(asb, "a-", ["3", "4"], ".m4s")]); })
     .then(function () { trace("appended v=" + (vsb.buffered.length ? vsb.buffered.end(0).toFixed(2) : "-") + " a=" + (asb.buffered.length ? asb.buffered.end(0).toFixed(2) : "-") + " enc=" + encryptedEvents.length + " usable=" + keyUsable); })
     .catch(function (e) { __fails.push("append " + e); trace("append failed " + e); });
 });
