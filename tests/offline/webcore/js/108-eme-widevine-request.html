@@ -45,8 +45,9 @@ function widevinePssh() {
 
 // 'keyids' initData for the ClearKey sanity check: a JWK set with one 16-byte key.
 function clearKeyInitData() {
-  var jwk = JSON.stringify({ keys: [{ kty: "oct", k: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", kid: "AAECAwQFBgcICQoLDA0ODw" }], version: 1 });
-  return strBytes(jwk);
+  // keyids init data per the W3C init-data registry: {"kids":["<base64url key id>"]} (NOT the JWK license format).
+  var kids = JSON.stringify({ kids: ["AAECAwQFBgcICQoLDA0ODw"] });
+  return strBytes(kids);
 }
 
 var nav = window.navigator;
