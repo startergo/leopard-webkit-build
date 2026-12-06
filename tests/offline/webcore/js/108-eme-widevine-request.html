@@ -81,7 +81,7 @@ step("clearkey-message", function () {
     .then(function (mediaKeys) { check("ck-createMediaKeys", typeof mediaKeys.createSession, "function");
       var s = mediaKeys.createSession("temporary");
       return new Promise(function (resolve) {
-        s.addEventListener("message", function (ev) { check("ck-messageType", ev.messageType, "license-request"); check("ck-msgLen", ev.message.length > 0, true); resolve(); });
+        s.addEventListener("message", function (ev) { check("ck-messageType", ev.messageType, "license-request"); check("ck-msgLen", ev.message && ev.message.byteLength > 0, true); __log.push("ck-msgLen=" + (ev.message ? ev.message.byteLength : -1)); resolve(); });
         s.generateRequest("keyids", clearKeyInitData()).then(function () { check("ck-generateRequest", true, true); }, function (e) { __fails.push("ck-generateRequest " + e); resolve(); });
       }); });
 });
