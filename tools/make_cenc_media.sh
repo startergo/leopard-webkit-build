@@ -12,6 +12,10 @@
 #     encv/enca (sinf: frma, schm 'cenc', schi/tenc) in the moov and senc+saiz+saio per fragment.
 #     Video is encrypted with subsamples (clear = 4-byte NAL length + 1 NAL header byte per NAL,
 #     the rest AES-CTR), audio full-sample; the IV is 8 bytes, unique per sample.
+#     Video uses NO B-frames (-bf 0) so dts == pts and the first video sample sits at pts 0:
+#     with B-frames the video track starts at ~0.13 s, the DOM-level buffered intersection
+#     (MediaSource::monitorSourceBuffers hasCurrentTime, fudge 2002/24000 s) then does not
+#     contain currentTime 0 and the element never leaves HAVE_METADATA.
 #  2. python3 splits the file: ftyp+moov -> <t>-init.mp4 (a version-1 'pssh' box with the ClearKey
 #     system ID and the KID is appended to moov - ffmpeg writes none - and the moov size is fixed);
 #     each sidx+moof+mdat -> <t>-N.m4s (the trailing mfra is dropped). saio offsets are relative
@@ -35,7 +39,7 @@ trap 'rm -rf "$TMP"' EXIT
 common=( -encryption_scheme cenc-aes-ctr -encryption_key "$KEY" -encryption_kid "$KID"
          -movflags +dash+frag_keyframe+default_base_moof -frag_duration 2000000 -f mp4 )
 "$FFMPEG" -v error -y -f lavfi -i "testsrc2=size=640x360:rate=30:duration=$DURATION" -an \
-  -c:v libx264 -profile:v high -pix_fmt yuv420p -g 30 -keyint_min 30 -sc_threshold 0 -b:v 300k \
+  -c:v libx264 -profile:v high -pix_fmt yuv420p -bf 0 -g 30 -keyint_min 30 -sc_threshold 0 -b:v 300k \
   "${common[@]}" "$TMP/v.mp4"
 "$FFMPEG" -v error -y -f lavfi -i "sine=frequency=440:sample_rate=48000:duration=$DURATION" -vn \
   -c:a aac -b:a 48k -ac 2 "${common[@]}" "$TMP/a.mp4"
