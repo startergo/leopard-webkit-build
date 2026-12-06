@@ -1,94 +1,58 @@
-# Task: eme-widevine — Encrypted Media Extensions with the Widevine CDM on 10.6 (STAGE 1 of 3)
+# Task: eme-widevine STAGE 2 — run the Widevine CDM in a separate host process
 
-## Why
-Amazon, bitmovin, Spotify, YouTube Movies etc. need EME (`navigator.requestMediaKeySystemAccess`). Safari's DRM
-(FairPlay via AVFoundation AVContentKeySession) does not exist on 10.6. Desktop Widevine is **L3 = software only**
-(no GPU / protected path needed), so a self-built browser can host Google's Widevine CDM exactly as Firefox does.
-The user already made the Widevine CDM run on stock 10.6 in PowerFox (his Firefox 153 backport) — reuse that.
+Worktree: sources_610/wt/eme-widevine, branch `ffmpeg/eme-widevine` (same as stage 1). Build/gate with
+`WK_EME=ON`: `WK_TEST_HOST=macmini tests/offline/run-webcore-gate.sh sources_610/wt/eme-widevine --suite js --only "108-"`
+(add `WEBPROBE_STDERR=1` to keep the browser's stderr in /tmp/webprobe-stderr-108-*.log).
 
-## Stage plan (you do STAGE 1 only)
-- **Stage 1 (this task):** EME on, a Widevine `CDMFactory`/`CDMPrivate`/`CDMInstance`/`CDMInstanceSession` backend
-  that loads `libwidevinecdm.dylib` through the Chromium CDM interface (cdm::ContentDecryptionModule_10/11 +
-  Host_10/11), and the license-request round: requestMediaKeySystemAccess("com.widevine.alpha") resolves,
-  createMediaKeys, createSession("temporary"), generateRequest("cenc", <pssh>) fires a `message` event carrying a
-  real Widevine license challenge. No decryption/playback yet.
-- Stage 2 (later): CENC samples through the FFmpeg MSE pipeline using the CDM's decrypt-only call
-  (AV_PKT_DATA_ENCRYPTION_INFO from FFmpeg's mov demuxer -> cdm Decrypt -> existing decoders), waitingforkey.
-- Stage 3 (later): ClearKey-encrypted offline gate media + real-site checks (bitmovin).
+## Where stage 1 ended (read .agent/stage1/agent_report.md and .agent/stage1/LEDGER.md first)
+- Stage 1 (your commits 7bbbd03c74..cb3508329d) loads the CDM IN the browser process: CDMModuleLoader + shim +
+  CDMWidevine.{h,cpp} under Source/WebCore/platform/encryptedmedia/widevine/.
+- Supervisor since then: merged current main (3315c9d041: HLS fixes, pages 111-113 now PASS on main); fixed the shim's
+  MPO_INSERT_SEND_RIGHT (0x10, was 0x1 -> CDM FATAL "mach_msg invalid destination port", 63549aeb63); turned your
+  MANUAL B1 on: WebKitEncryptedMediaAPIEnabledKey defaults YES under ENABLE(ENCRYPTED_MEDIA) (a55ae7d601).
+- Result on macmini after those: requestMediaKeySystemAccess exists, "WidevineLoader: Loaded CDM .../gmp-widevinecdm/
+  4.10.3112.0/libwidevinecdm.dylib", InitializeCdmModule runs, then the shim's TLS emulation writes into the MAIN
+  thread's pthread record (`PFSEQ tlv_bootstrap[3..5] off=0x88/0x90/0x0 th=0x7fff70d03cc0`, main thread) and WebKit no
+  longer recognises its main thread: "WebKit Threading Violation - -[WebView stringByEvaluatingJavaScriptFromString:]
+  called from secondary thread" logged FROM the main thread, then no result (page 108 "<no result / crash>").
+- Conclusion: the CDM + shim cannot share a process with WebKit. PowerFox (~/powerfox, branch 10.6-backporting) runs
+  it in a separate GMP plugin process; tools/legacy-macos/widevine-cdm-support/harness.c is a standalone loader that
+  already drives the CDM to a license request on 10.6 — the natural starting point for the host.
 
-## Starting material (READ FIRST)
-1. **PowerFox 10.6 Widevine support** — git branch `10.6-backporting` in `~/powerfox` (the user's repo; read via
-   `git -C ~/powerfox show 10.6-backporting:<path>`, do NOT check it out or commit there):
-   `tools/legacy-macos/widevine-cdm-support/{README?,build.sh,harness.c,host11.cpp,host11_standalone.h,shim.c,hooks.s,subscripting.m,la.m}`
-   and the Gecko side `dom/media/gmp/*` commits on that branch (`git -C ~/powerfox log 10.6-backporting --oneline -- dom/media/gmp tools/legacy-macos`).
-   Key hard-won facts from that work: the CDM wedged at init in a livelock inside libSystem's __pthread_testcancel /
-   per-thread lock machinery — fixed by neutering __pthread_testcancel for the CDM (commit af99a88d4b56); libSystem
-   10.7+ symbols the CDM imports are provided by the shim; CoreGraphics/CoreText symlink stubs ship with it; it must
-   accept large dyld slides (bbf550a9c2d1); the service certificate must be retained across the dummy-init
-   deinitialize (ef37a782bcec). Port what you need into WebKit (keep attribution comments: "from PowerFox
-   10.6-backporting <commit>").
-2. **WebKit's own ClearKey CDM** is the in-tree reference for the backend shape:
-   `Source/WebCore/platform/encryptedmedia/clearkey/CDMClearKey.{h,cpp}`, `CDMFactory.cpp` (registration),
-   `CDMPrivate.h`, `CDMInstance.h`, `CDMInstanceSession.h`; JS side `Source/WebCore/Modules/encryptedmedia/*`.
-3. Chromium CDM interface header (`content_decryption_module.h`) — PowerFox's tree has it
-   (`git -C ~/powerfox show 10.6-backporting:dom/media/gmp/widevine-adapter/content_decryption_module.h` or find it with
-   `git -C ~/powerfox ls-tree -r --name-only 10.6-backporting | grep content_decryption_module`). Copy into the
-   backend directory with its license header.
+## Goal
+1. A small x86_64 10.6 executable `WebKitWidevineHost` built by the WebCore build (same POST_BUILD mechanism as the
+   shim) into WebCore.framework/Versions/A/widevine/. It alone loads the shim + CDM (all TLS/pthread/mach hacks stay in
+   it), implements cdm::Host_10/11, and talks to WebKit over a socketpair fd passed at posix_spawn (length-prefixed
+   binary messages; or Mach if you have a reason — say why). Keep the message set open for stage 3 (Decrypt /
+   DecryptAndDecodeFrame of samples): version the protocol.
+2. WebCore side: CDMModuleLoader no longer dlopens the CDM. It finds the CDM path (same order as stage 1) and the host
+   binary; CDMInstanceWidevine spawns one host per CDMInstance (or one shared — justify), forwards Initialize /
+   SetServerCertificate / CreateSessionAndGenerateRequest / UpdateSession / CloseSession / RemoveSession, and a reader
+   thread delivers the host callbacks (OnSessionMessage, OnResolveNewSessionPromise, OnResolvePromise,
+   OnRejectPromise, OnSessionKeysChange, OnExpirationChange, OnSessionClosed) to the main thread.
+3. Robustness: host crash/exit/unreachable -> pending promises reject (InvalidStateError), sessions close, the page
+   keeps working; WebKit never crashes. Host exits when its CDMInstance is destroyed or the browser process dies (EOF on
+   the socket). No orphaned host after webprobe exits (check with `ps ax | grep WebKitWidevineHost` on macmini).
+4. supportsKeySystem must stay cheap and must not start the CDM in-process (spawn lazily, or validate by path only).
 
-## CDM binary — never ship or commit it
-Google's binary is NOT part of our tree or DMG. Resolve at runtime, first hit wins:
-  env `WK_WIDEVINE_CDM` (path to the dylib) ->
-  `~/Library/Application Support/Firefox/Profiles/*/gmp-widevinecdm/<highest version>/libwidevinecdm.dylib` ->
-  PowerFox's profile equivalent. The CDM is **x86_64 only**: on i386, or if no CDM is found, Widevine is simply not
-  offered (requestMediaKeySystemAccess rejects NotSupportedError) — never crash.
-Test machine has it: macmini user `server`, `~/Library/Application Support/Firefox/Profiles/*/gmp-widevinecdm/4.10.3050.0/`.
-
-## Build switch
-`build_610.sh` honours **WK_EME=ON** (default OFF; -DENABLE_ENCRYPTED_MEDIA). Every build/gate of yours runs with it:
-    WK_EME=ON WK_TEST_HOST=macmini ../../../tests/offline/run-webcore-gate.sh . --suite all
-Fix any 10.7+ symbol the switch drags in (gate prints NEW UNRESOLVED C++ SYMBOLS; check
-../../../tools/10.6-c-symbol-universe.txt.gz and ../../../tools/10.6-class-universe.txt). If ENABLE_ENCRYPTED_MEDIA
-pulls in the FairPlay/AVContentKeySession backend (CDMFairPlayStreaming, *AVFObjC*), keep that compiled out.
-
-## Test machine
-slmacpro is OFFLINE. Gate on the Mac mini (10.6.8 Server, Core 2 Duo, GeForce 9400M): set `WK_TEST_HOST=macmini`.
-Two other workers (webcrypto, native-hls) also gate there; the gate serializes itself — just wait.
-Do NOT run `lsof` (or anything that walks every process's sockets) on macmini: it kernel-panics 10.6.8.
-
-## Tests (EXCEPTION to the read-only rule: write NEW files straight into the gate)
-`../../../tests/offline/webcore/js/108-eme-widevine-request.html` (ES5), checks:
-- `typeof navigator.requestMediaKeySystemAccess === "function"`, `window.MediaKeys` exists.
-- ClearKey sanity (WebKit's in-tree CDM): access for "org.w3.clearkey" + keyids initData -> `message` event.
-- Widevine: requestMediaKeySystemAccess("com.widevine.alpha", [{initDataTypes:["cenc"],
-  videoCapabilities:[{contentType:'video/mp4; codecs="avc1.42E01E"'}]}]) resolves; keySystemAccess.keySystem
-  is "com.widevine.alpha"; createMediaKeys(); createSession("temporary"); generateRequest("cenc", <a fixed valid
-  Widevine pssh box you embed in the page>) -> `message` event, messageType "license-request", message length
-  > 100 bytes (a real challenge; log its length). Unsupported config (e.g. a bogus codec) rejects
-  NotSupportedError. A second session works; session.close() resolves.
-- If no CDM is installed the Widevine checks must report "SKIP: no CDM" — but on macmini the CDM IS present, so
-  the acceptance run must show the real challenge.
+## Acceptance
+Page 108 PASS 3 runs in a row on macmini with a real challenge (> 100 bytes; log its length), second session works,
+session.close() resolves. Full gate `--suite all` on macmini: no new FAILs vs main (baseline flakes: 85/93/94/99
+progressive timeouts, 96 startup-seek). YouTube pages 86-89/102/105/106 and HLS 101/109-113 must PASS.
 
 ## Hard constraints
-All existing gate pages stay PASS (compare with the supervisor's macmini baseline: full 44-45/48; known
-macmini-only flakes: 85/93/94 progressive timeouts, 96 startup-seek 2/4 on main too). YouTube must never regress
-(VP9/MSE pages 86-89, 102, 105 must pass). 10.6 toolchain: no std::optional/variant (WTF::Optional), no C++20.
-Load the CDM in-process (WebKit legacy WebView in webprobe; WebContent process in the Nightly app) — note in the
-report whether the WebKit2 sandbox profile blocks the dlopen and what you changed for it, if anything.
+- NEVER run `lsof` on macmini (it kernel-panics 10.6.8). Use ps / log files.
+- Do not open tabs or apps on macmini; webprobe (hidden) only. The user tests in Safari there.
+- 10.6 toolchain: no std::optional/variant (WTF::Optional), no C++20; host is C/C++ against the 10.6 SDK.
+- Do not touch Source/WebCore/crypto/**, platform/graphics/ffmpeg/**, or gate pages other than 108.
+- Commit by explicit path. Never `--clean` with uncommitted work.
 
 ## Writable area
-Source/WebCore/platform/encryptedmedia/** (new `widevine/` subdir), Source/WebCore/Modules/encryptedmedia/** only if
-a guard is needed, Source/WebCore/Sources*.txt / PlatformMac.cmake / SourcesCocoa.txt for new files,
-Source/WebKit sandbox profile only if the dlopen needs it, plus the gate-page exception above. Else -> MANUAL.
-Commit by explicit path. Never `--clean` with uncommitted work.
+Source/WebCore/platform/encryptedmedia/** (incl. widevine/host/), Source/WebCore/Modules/encryptedmedia/** only for a
+guard, Source/WebCore/PlatformMac.cmake / Sources*.txt / SourcesCocoa.txt, tests/offline/webcore/js/108-*.html (via
+run_shell heredoc). Packaging of the host binary in the app/DMG (build_610.sh) -> MANUAL item with the exact change.
 
 ## Done
-Page 108 PASS 3 runs in a row on macmini with a real Widevine challenge logged; no new FAILs vs baseline.
-Then FINAL REPORT (first line `FINAL REPORT`): design, files, what was ported from PowerFox (commits), CDM
-interface version negotiated, challenge length, sandbox findings, gate output, what Stage 2 needs.
-
-## Supervisor note (2026-12-05 18:10) — your CommonCryptoSPI.h / CCStatus failure was NOT yours
-build_610.sh now defaults WK_WEB_CRYPTO=ON (Web Crypto merged to main with a 10.6 portable backend). Your branch was
-based on main from before that merge, so your build compiled upstream's 10.7+ crypto/mac code. The supervisor has
-merged current main (incl. Source/WebCore/crypto/mac/PortableCrypto.*) into your branch; the CCStatus errors should
-be gone. Rebuild and continue from your ledger's next step. Do not touch Source/WebCore/crypto/**.
-Main also gained gate pages 109/110 (HLS) — they must stay PASS.
+FINAL REPORT (first line `FINAL REPORT`): design + protocol, files, what came from PowerFox (commits), CDM interface
+version, challenge length, process lifetime evidence, gate output, MANUAL items, what stage 3 (decrypt + playback)
+needs.
