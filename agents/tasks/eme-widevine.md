@@ -64,3 +64,7 @@ tools/make_cenc_media.sh. Anything else -> MANUAL.
 FINAL REPORT (first line `FINAL REPORT`): design, decrypt path per media type, protocol v2, perf numbers (decrypt
 latency, fps on the 2-core macmini), files, gate output, online Widevine results per service, MANUAL items, what
 remains (VMP, persistent licenses, HW decode).
+
+## SUPERVISOR NOTE (2026-12-06 13:45) - READ FIRST, overrides the 108 diagnosis below
+The 108 failure is NOT a stale host copied from main. Your protocol v2 host does not COMPILE: build-610-eme-widevine/gate-build.log line ~117860 shows 7 errors in host/HostImpl.cpp (unknown type Reader at 302; cdm::kCbcs missing at 354 - the enum in content_decryption_module.h/CDMStandalone.h is cdm::EncryptionScheme {kUnencrypted,kCenc,kCbcs} - check which header the host includes; DecryptedBlockImpl abstract: SetDecryptedBufferToRelease unimplemented at 364; cdm11/cdm10 undeclared at 365-368). shim/build.sh then left the 12:39 protocol-v1 binary in place and printed built anyway; the supervisor fixed that in a29418d253 (old host deleted first, every compile checked), so a failed host build now shows as WARNING: WebKitWidevineHost build failed. Do NOT add a v1 fallback in the browser: fix the host compile errors, rebuild, then re-gate 108, 114, 115.
+
