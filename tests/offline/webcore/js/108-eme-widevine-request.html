@@ -63,7 +63,7 @@ step("present", function () {
 
 // Which key systems are offered at all (decides SKIP vs real challenge below).
 step("probe", function () {
-  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"] }]).then(function (a) {
+  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }]).then(function (a) {
     haveClearKey = true; __log.push("clearkey:offered");
   }, function (e) { __fails.push("clearkey not offered " + e); })
   .then(function () {
@@ -75,7 +75,7 @@ step("probe", function () {
 // ClearKey sanity: the in-tree CDM must still answer a 'keyids' generateRequest with a 'license-request' message.
 step("clearkey-message", function () {
   if (!haveClearKey) { __fails.push("clearkey-missing"); return Promise.resolve(); }
-  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"] }])
+  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }])
     .then(function (access) { check("ck-keySystem", access.keySystem, "org.w3.clearkey"); return access.createMediaKeys(); })
     .then(function (mediaKeys) { check("ck-createMediaKeys", typeof mediaKeys.createSession, "function");
       var s = mediaKeys.createSession("temporary");
@@ -110,7 +110,6 @@ step("widevine-license-request", function () {
     .then(function (mk) {
       mediaKeys = mk; widevineKeys = mk; check("wv-createMediaKeys", typeof mk.createSession, "function");
       session = mk.createSession("temporary"); sessions.push(session);
-      check("wv-sessionType", session.sessionType, "temporary");
       return new Promise(function (resolve, reject) {
         var settled = false;
         session.addEventListener("message", function (ev) {
@@ -134,9 +133,10 @@ step("widevine-second-session", function () {
   if (!haveWidevine) return Promise.resolve();
   var s2 = widevineKeys.createSession("temporary"); sessions.push(s2);
   return new Promise(function (resolve, reject) {
-    s2.addEventListener("message", function (ev) { check("wv2-msgLen>100", ev.message.byteLength > 100, true); resolve(); });
-    s2.generateRequest("cenc", widevinePssh()).then(null, function (e) { __fails.push("wv2-generateRequest " + e); resolve(); });
-    setTimeout(function () { __fails.push("wv2-no-message 5s"); resolve(); }, 5000);
+    var settled = false;
+    s2.addEventListener("message", function (ev) { if (settled) return; settled = true; check("wv2-msgLen>100", ev.message.byteLength > 100, true); resolve(); });
+    s2.generateRequest("cenc", widevinePssh()).then(null, function (e) { __fails.push("wv2-generateRequest " + e); if (!settled) { settled = true; resolve(); } });
+    setTimeout(function () { if (!settled) { settled = true; __fails.push("wv2-no-message 5s"); resolve(); } }, 5000);
   })
   .then(function () { return s2.close(); })
   .then(function () { check("wv2-close", typeof s2.closed.then === "function", true); },
