@@ -135,7 +135,7 @@ step("widevine-second-session", function () {
   var s2 = widevineKeys.createSession("temporary"); sessions.push(s2);
   return new Promise(function (resolve, reject) {
     var settled = false;
-    s2.addEventListener("message", function (ev) { if (settled) return; settled = true; check("wv2-msgLen>100", ev.message.byteLength > 100, true); resolve(); });
+    s2.addEventListener("message", function (ev) { if (settled) return; settled = true; var l2 = ev.message ? ev.message.byteLength : -1; __log.push("wv2-len=" + l2 + " type=" + ev.messageType); check("wv2-msgLen>100", l2 > 100, true); resolve(); });
     s2.generateRequest("cenc", widevinePssh()).then(null, function (e) { __fails.push("wv2-generateRequest " + e); if (!settled) { settled = true; resolve(); } });
     setTimeout(function () { if (!settled) { settled = true; __fails.push("wv2-no-message 5s"); resolve(); } }, 5000);
   })
