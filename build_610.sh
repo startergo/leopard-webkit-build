@@ -1684,7 +1684,7 @@ echo "Done. WebKit has been uninstalled."
 EOF
 
     # [leopard] System-wide TLS 1.2 (startergo/tls12-snow-leopard-merge
-    # v1.2-tls12-snowleopard = commit 3769af3: v1.1 + SNI/SAN trailing-root-dot fix; keep in sync with TLS12_RELEASE in phase10_dmg): a rebuilt Security.framework + securityd matched pair
+    # v1.2-tls12-snowleopard = commit 70c83bf: trailing-root-dot SNI/SAN fix + i386 RSA key-exchange crash fix; keep in sync with TLS12_RELEASE in phase10_dmg): a rebuilt Security.framework + securityd matched pair
     # plus the trust-anchor bundle. Replaces the old per-app DYLD_INSERT shim.
     cat > "$S/install TLS 1.2 (system-wide).command" <<'EOF'
 #!/bin/bash
@@ -1693,7 +1693,7 @@ R="$DIR/TLS 1.2 (system-wide)"
 SEC=/System/Library/Frameworks/Security.framework/Versions/A/Security
 [ -f "$R/install-release.sh" ] || { echo "ERROR: '$R' not found. Run this from the WebKit disk image."; exit 1; }
 echo "System-wide TLS 1.2 for Mac OS X 10.6.8"
-echo "Source: https://github.com/startergo/tls12-snow-leopard-merge (v1.2-tls12-snowleopard, commit 3769af3)"
+echo "Source: https://github.com/startergo/tls12-snow-leopard-merge (release v1.2-tls12-snowleopard)"
 echo ""
 ( cd "$R" && shasum -c SHA1SUMS ) || { echo "ERROR: release files failed their checksums."; exit 1; }
 if [ "$(shasum "$SEC" | awk '{print $1}')" = "$(awk '$2=="Security"{print $1}' "$R/SHA1SUMS")" ] \
