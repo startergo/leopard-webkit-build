@@ -5,20 +5,20 @@
 // What must happen: append -> demuxer reports the ClearKey pssh -> 'encrypted' (initDataType 'cenc') ->
 // generateRequest('cenc') -> 'message' -> update(JWK) -> keystatuseschange 'usable' -> held packets resume ->
 // video plays with frames decoded and no decode errors (corruptedVideoFrames stays 0).
-var __fails = [], __errs = [], __log = [];
+var __fails = [], __errs = [], __trace = [], __pass = 0;
 window.onerror = function (m, s, l) { __errs.push(String(m) + "@" + l); return true; };
 function check(name, actual, expected) {
-  if (actual === expected) { __log.push(name + ":ok"); return true; }
-  __fails.push(name + " got=" + String(actual).substr(0, 80) + " want=" + String(expected).substr(0, 80)); return false;
+  if (actual === expected) { __pass++; return true; }
+  __fails.push(name + " got=" + String(actual).substr(0, 60) + " want=" + String(expected).substr(0, 60)); return false;
 }
 function finish(test) {
   if (window.RESULT) return;
   if (__errs.length) __fails = __fails.concat(__errs);
-  window.RESULT = (__fails.length ? "FAIL " + test + " | " + __fails.join(" | ") : "PASS " + test) + " | " + __log.join(" ");
+  // The gate prints only the first 600 chars of RESULT: fails first, then the event trace, then the pass count.
+  window.RESULT = (__fails.length ? "FAIL " + test + " | " + __fails.join(" | ") : "PASS " + test) + " | pass=" + __pass + " | " + __trace.join(" ; ");
 }
 setTimeout(function () { finish("114-eme-clearkey-cenc (timeout)"); }, 17000);
-function trace(s) { __log.push(s); try { console.log("114 " + s); } catch (e) {} }
-function isNotSupportedError(e) { return e && (e.name === "NotSupportedError" || e.code === 9); }
+function trace(s) { __trace.push(s); try { console.log("114 " + s); } catch (e) {} }
 
 var steps = [];
 function step(name, fn) { steps.push({ name: name, fn: fn }); }
@@ -39,8 +39,8 @@ function jwkLicense() { return JSON.stringify({ keys: [{ kty: "oct", k: hexB64ur
 function hex(u8, n) { var s = ""; for (var i = 0; i < Math.min(n || u8.length, u8.length); i++) s += (u8[i] < 16 ? "0" : "") + u8[i].toString(16); return s; }
 function fourcc(u8, at) { return String.fromCharCode(u8[at], u8[at + 1], u8[at + 2], u8[at + 3]); }
 
-var nav = window.navigator, v, ms, vsb, asb, mediaKeys, session, keyUsable = false, sawUsableAt = 0;
-var encryptedEvents = [], waitingForKeyCount = 0, waitingForKeyStuck = false, playStart = 0, mediaErrors = [];
+var nav = window.navigator, v, ms, vsb, asb, mediaKeys, session, keyUsable = false;
+var encryptedEvents = [], waitingForKeyCount = 0, playStart = 0, mediaErrors = [];
 function frames() { var q = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : null; return q ? q.totalVideoFrames : (v.webkitDecodedFrameCount || 0); }
 function quality() {
   if (v.getVideoPlaybackQuality) { var q = v.getVideoPlaybackQuality(); return "total=" + q.totalVideoFrames + " dropped=" + q.droppedVideoFrames + " corrupted=" + q.corruptedVideoFrames; }
@@ -73,21 +73,20 @@ step("setup", function () {
     var u8 = data ? new Uint8Array(data) : null;
     var head = u8 ? fourcc(u8, 4) : "?";
     encryptedEvents.push(type + ":" + head + ":" + (u8 ? u8.length : 0));
-    trace("encrypted type=" + type + " len=" + (u8 ? u8.length : 0) + " box=" + head + " " + (u8 ? hex(u8, 32) : ""));
-    check("encrypted.initDataType", type, "cenc");
-    check("encrypted.initData non-empty", !!u8 && u8.length >= 32, true);
-    check("encrypted.initData is a pssh box", head, "pssh");
+    trace("encrypted " + type + " len=" + (u8 ? u8.length : 0) + " " + (u8 ? hex(u8, 32) : ""));
+    if (encryptedEvents.length === 1) { check("encrypted.initDataType", type, "cenc"); check("encrypted.initData is a v1 pssh box", !!u8 && u8.length >= 32 && head === "pssh" && u8[8] === 1, true); }
     if (!u8) return;
     // One session per distinct init data (video and audio init segments carry the same pssh).
     for (var i = 0; i < encryptedEvents.length - 1; i++) if (encryptedEvents[i] === encryptedEvents[encryptedEvents.length - 1]) return;
     session = mediaKeys.createSession("temporary");
     session.addEventListener("message", function (ev) {
       trace("message " + ev.messageType + " len=" + (ev.message && ev.message.byteLength));
-      session.update(jwkLicense()).then(function () { trace("update ok"); }, function (err) { __fails.push("update rejected " + err); });
+      session.update(new TextEncoder().encode(jwkLicense())).then(function () { trace("update ok"); }, function (err) { __fails.push("update rejected " + err); });
     });
     session.addEventListener("keystatuseschange", function () {
       var statuses = [];
-      session.keyStatuses.forEach(function (kid, status) { statuses.push(status); if (status === "usable") keyUsable = true; });
+      // keyStatuses is a maplike: forEach callback gets (VALUE, KEY) = (status, keyId).
+      session.keyStatuses.forEach(function (status, keyId) { statuses.push(status); if (status === "usable") keyUsable = true; });
       trace("keystatuseschange " + statuses.join(","));
     });
     session.generateRequest("cenc", data).then(function () { trace("generateRequest ok"); }, function (err) { __fails.push("generateRequest rejected " + err); });
@@ -100,8 +99,9 @@ step("setup", function () {
     ms = new MediaSource();
     v.src = URL.createObjectURL(ms);
     return new Promise(function (res) {
-      ms.addEventListener("sourceopen", function () { trace("sourceopen"); res(); });
-      setTimeout(function () { __fails.push("sourceopen timeout"); res(); }, 5000);
+      var opened = false;
+      ms.addEventListener("sourceopen", function () { opened = true; trace("sourceopen"); res(); });
+      setTimeout(function () { if (!opened) __fails.push("sourceopen timeout"); res(); }, 5000);
     });
   });
 });
@@ -118,15 +118,24 @@ step("append", function () {
     .then(function () { return get("a-init.mp4").then(function (b) { return append(asb, b); }); })
     .then(function () { return feed(asb, "a-", ["1"], ".m4s"); })
     .then(function () { return Promise.all([feed(vsb, "v-", ["2", "3", "4"], ".m4s"), feed(asb, "a-", ["2", "3", "4", "5"], ".m4s")]); })
-    .then(function () { trace("appended v=" + (vsb.buffered.length ? vsb.buffered.end(0).toFixed(2) : "-") + " a=" + (asb.buffered.length ? asb.buffered.end(0).toFixed(2) : "-") + " enc=" + encryptedEvents.length + " usable=" + keyUsable); });
+    .then(function () { trace("appended v=" + (vsb.buffered.length ? vsb.buffered.end(0).toFixed(2) : "-") + " a=" + (asb.buffered.length ? asb.buffered.end(0).toFixed(2) : "-") + " enc=" + encryptedEvents.length + " usable=" + keyUsable); })
+    .catch(function (e) { __fails.push("append " + e); trace("append failed " + e); });
 });
 
 step("play", function () {
   check("encrypted fired", encryptedEvents.length > 0, true);
   check("key status usable", keyUsable, true);
-  var p = v.play(); if (p && p.catch) p.catch(function (e) { __fails.push("play() " + e); });
+  var p = v.play(); if (p && p.catch) p.catch(function (e) { __fails.push("play() " + e); trace("play rejected " + e); });
   playStart = performance.now();
-  return new Promise(function (res) { setTimeout(res, 6000); });
+  // Sample the state every second so a stall (waitingForKey that never clears, decode errors) is visible in the trace.
+  return new Promise(function (res) {
+    var n = 0;
+    var id = setInterval(function () {
+      n++;
+      __trace.push(v.currentTime.toFixed(1) + "/" + v.readyState + "/" + frames() + "f/" + (v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality().corruptedVideoFrames : "-") + "c/" + waitingForKeyCount + "w");
+      if (n >= 6) { clearInterval(id); res(); }
+    }, 1000);
+  });
 });
 
 step("verify", function () {
@@ -137,7 +146,7 @@ step("verify", function () {
   if (q) check("corruptedVideoFrames == 0 (got " + q.corruptedVideoFrames + ")", q.corruptedVideoFrames, 0);
   check("no media error", mediaErrors.length, 0);
   check("readyState >= 2 (got " + v.readyState + ")", v.readyState >= 2, true);
-  trace("END t=" + t.toFixed(2) + " rs=" + v.readyState + " " + quality() + " wfk=" + waitingForKeyCount + " enc=" + encryptedEvents.join(";"));
+  trace("END");
   return Promise.resolve();
 });
 
