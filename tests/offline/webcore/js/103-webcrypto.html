@@ -1,0 +1,457 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>webcrypto</title></head><body><script>
+var __fails = [], __errs = [], __log = [];
+window.onerror = function (m, s, l) { __errs.push(String(m) + "@" + l); return true; };
+function hex(b) { var u = new Uint8Array(b), s = ""; for (var i = 0; i < u.length; i++) s += (u[i] < 16 ? "0" : "") + u[i].toString(16); return s; }
+function unhex(h) { var u = new Uint8Array(h.length / 2); for (var i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return u; }
+function b64d(s) { var bin = atob(s), u = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+function b64e(b) { var u = new Uint8Array(b), s = ""; for (var i = 0; i < u.length; i++) s += String.fromCharCode(u[i]); return btoa(s); }
+function check(name, actual, expected) {
+  if (actual === expected) { __log.push(name + ":ok"); return true; }
+  __fails.push(name + " got=" + String(actual).substr(0, 80) + " want=" + String(expected).substr(0, 80)); return false;
+}
+function finish(test) {
+  if (window.RESULT) return;
+  if (__errs.length) __fails = __fails.concat(__errs);
+  window.RESULT = (__fails.length ? "FAIL " + test + " | " + __fails.join(" | ") : "PASS " + test) + " | " + __log.join(" ");
+}
+setTimeout(function () { finish("webcrypto (timeout)"); }, 17000);
+
+var te = new TextEncoder();
+var subtle = window.crypto && window.crypto.subtle;
+var steps = [];
+function step(name, fn) { steps.push({ name: name, fn: fn }); }
+function runSteps(i) {
+  if (i >= steps.length) { finish("webcrypto"); return; }
+  var s = steps[i];
+  var p;
+  try { p = s.fn(); } catch (e) { __fails.push(s.name + " threw " + e); runSteps(i + 1); return; }
+  p.then(function () { runSteps(i + 1); }, function (e) { __fails.push(s.name + " rejected " + e); runSteps(i + 1); });
+}
+
+// ---- Stage 1: digest ----
+function digestStep(alg, input, want) {
+  step("digest-" + alg, function () {
+    return subtle.digest(alg, te.encode(input)).then(function (d) { check("digest-" + alg, hex(d), want); });
+  });
+}
+step("present", function () {
+  check("isSecureContext", window.isSecureContext, true);
+  check("subtle", typeof subtle, "object");
+  return Promise.resolve();
+});
+digestStep("SHA-1", "abc", "a9993e364706816aba3e25717850c26c9cd0d89d");
+digestStep("SHA-256", "abc", "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+digestStep("SHA-384", "abc", "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7");
+digestStep("SHA-512", "abc", "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f");
+// NYT shape: digest("SHA-256", new TextEncoder().encode(q)) -> hex
+step("nyt", function () {
+  var q = "{heroImage{image{caption credit crop{ratio thumbRect{height width} url} id url source{image{url} name} title} url} id promoMediaType publication{displayName shortName(abbreviated:false) uri} section{displayName id name uri} summary slug headlines{headline marginLeft keyboardType merchandise(onlyPrizable:false){id price} promoSummary truncatedCaption webUrl}";
+  return subtle.digest("SHA-256", te.encode(q)).then(function (d) {
+    check("nyt-digest", hex(d), "e08dc64ea9da6c7e2a77d2a84b163006a3ae238d8d8303a21f7e2009a39f0ed7");
+  });
+});
+
+// ---- Stage 1: HMAC ----
+step("hmac", function () {
+  var key = unhex("4a656665");
+  return subtle.importKey("raw", key, { name: "HMAC", hash: "SHA-256" }, true, ["sign", "verify"]).then(function (k) {
+    return subtle.sign("HMAC", k, te.encode("what do ya want for nothing?")).then(function (m) {
+      check("hmac-sha256", hex(m), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+      return Promise.all([subtle.verify("HMAC", k, m, te.encode("what do ya want for nothing?")),
+                          subtle.verify("HMAC", k, m, te.encode("what do ya want for something?"))]);
+    }).then(function (ok) {
+      check("hmac-verify-ok", ok[0], true);
+      check("hmac-verify-bad", ok[1], false);
+      return subtle.exportKey("jwk", k).then(function (jwk) {
+      check("hmac-jwk-alg", jwk.alg, "HS256");
+      return subtle.importKey("jwk", jwk, { name: "HMAC", hash: "SHA-256" }, true, ["sign", "verify"]);
+    }).then(function (k2) {
+      return subtle.sign("HMAC", k2, te.encode("what do ya want for nothing?"));
+    }).then(function (m2) {
+      check("hmac-jwk-roundtrip", hex(m2), "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+      });
+    });
+  });
+});
+step("hmac-gen", function () {
+  return subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, true, ["sign", "verify"]).then(function (k) {
+    check("hmac-gen-len", k.algorithm.length, 512);
+    return subtle.exportKey("raw", k);
+  }).then(function (raw) {
+    check("hmac-gen-rawlen", raw.byteLength, 64);
+  });
+});
+// ---- Stage 1: AES-CBC (NIST SP800-38A F.2.1 / F.2.3) ----
+step("aes-cbc", function () {
+  var iv = unhex("000102030405060708090a0b0c0d0e0f");
+  var pt = unhex("6bc1bee22e409f96e93d7e117393172a");
+  var k128 = subtle.importKey("raw", unhex("2b7e151628aed2a6abf7158809cf4f3c"), "AES-CBC", false, ["encrypt", "decrypt"]);
+  var k256 = subtle.importKey("raw", unhex("603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4"), "AES-CBC", false, ["encrypt", "decrypt"]);
+  return Promise.all([k128, k256]).then(function (ks) {
+    return subtle.encrypt({ name: "AES-CBC", iv: iv }, ks[0], pt).then(function (c) {
+      check("cbc-128", hex(c).substr(0, 32) + "/" + c.byteLength, "7649abac8119b246cee98e9b12e9197d/32");
+      return subtle.decrypt({ name: "AES-CBC", iv: iv }, ks[0], c);
+    }).then(function (p) {
+      check("cbc-128-dec", hex(p), hex(pt));
+      return subtle.encrypt({ name: "AES-CBC", iv: iv }, ks[1], pt);
+    }).then(function (c) {
+      check("cbc-256", hex(c).substr(0, 32) + "/" + c.byteLength, "f58c4c04d6e5f1ba779eabfb5f7bfbd6/32");
+      return subtle.decrypt({ name: "AES-CBC", iv: iv }, ks[1], c);
+    }).then(function (p) {
+      check("cbc-256-dec", hex(p), hex(pt));
+      return subtle.encrypt({ name: "AES-CBC", iv: new Uint8Array(15) }, ks[0], pt).then(function () { return "no-error"; }, function (e) { return e.name; });
+    }).then(function (n) {
+      check("cbc-badiv", n, "OperationError");
+      return subtle.encrypt({ name: "AES-CBC", iv: iv }, ks[0], new Uint8Array(15)).then(function () { return "no-error"; }, function (e) { return e.name; });
+    }).then(function (n) {
+      check("cbc-short-noerror", n, "no-error");
+    });
+  });
+});
+// ---- Stage 1: AES-CTR (NIST SP800-38A F.5.5) ----
+step("aes-ctr", function () {
+  var ctr = unhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff");
+  var pt = unhex("6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e5130c81c46a35ce411e5fbc1191a0a52effc6996fe34e78b60b1c182ab3d8c1d3b0a42ff5a914c3d2e1c0e8d3e2f86b1c1b6d9dbd2f0d8e7d9e0d3a1c2b3a4d5e6f708");
+  return subtle.importKey("raw", unhex("2b7e151628aed2a6abf7158809cf4f3c"), "AES-CTR", false, ["encrypt", "decrypt"]).then(function (k) {
+    return subtle.encrypt({ name: "AES-CTR", counter: ctr, length: 64 }, k, pt).then(function (c) {
+      check("ctr", hex(c).substr(0, 32), "874d6191b620e3261bef6864990db6ce");
+      return subtle.decrypt({ name: "AES-CTR", counter: ctr, length: 64 }, k, c);
+    }).then(function (p) {
+      check("ctr-dec", hex(p), hex(pt));
+    });
+  });
+});
+// ---- Stage 1: AES-KW (RFC 3394 4.3) ----
+step("aes-kw", function () {
+  var kek = subtle.importKey("raw", unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"), "AES-KW", false, ["wrapKey", "unwrapKey"]);
+  return kek.then(function (kk) {
+    return subtle.importKey("raw", unhex("00112233445566778899aabbccddeeff"), "AES-KW", true, ["wrapKey"]).then(function (wk) {
+      return subtle.wrapKey("raw", wk, kk, "AES-KW");
+    }).then(function (w) {
+      check("kw-wrap", hex(w), "64e8c3f9ce0f5ba263e9777905818a2a93c8191e7d6e8ae7");
+      return subtle.unwrapKey("raw", w, kk, "AES-KW", { name: "AES-GCM" }, true, ["encrypt"]);
+    }).then(function (uk) {
+      return subtle.exportKey("raw", uk);
+    }).then(function (raw) {
+      check("kw-unwrap", hex(raw), "00112233445566778899aabbccddeeff");
+      return subtle.unwrapKey("raw", unhex("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20"), kk, "AES-KW", { name: "AES-GCM" }, true, ["encrypt"]).then(function () { return "no-error"; }, function (e) { return e.name; });
+    }).then(function (n) {
+      check("kw-bad", n, "OperationError");
+    });
+  });
+});
+// ---- Stage 1: AES-GCM ----
+step("aes-gcm", function () {
+  var gk = subtle.importKey("raw", unhex("feffe9928665731c6d6a8f9467308308"), "AES-GCM", false, ["encrypt", "decrypt"]);
+  var pt = unhex("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39");
+  var aad = unhex("feedfacedeadbeeffeedfacedeadbeefabaddad2");
+  var iv = unhex("cafebabefacedebac1ffac09");
+  var cout;
+  return gk.then(function (k) {
+    return subtle.encrypt({ name: "AES-GCM", iv: iv, additionalData: aad, tagLength: 128 }, k, pt).then(function (c) {
+      cout = c;
+      check("gcm-enc", hex(c), "968e6f424f652298c3139f155fe2e04f1c8bb46b1a69bc063b2839db6ae77f44378340daed20877fe2a7d5f137217a2887acdfed0d2ad05620b4789af368ddbe2e6b44a0fb767679d6d6bb38");
+      return subtle.decrypt({ name: "AES-GCM", iv: iv, additionalData: aad, tagLength: 128 }, k, c);
+    }).then(function (p) {
+      check("gcm-dec", hex(p), hex(pt));
+      var bad = new Uint8Array(cout);
+      bad[bad.length - 1] ^= 1;
+      return subtle.decrypt({ name: "AES-GCM", iv: iv, additionalData: aad, tagLength: 128 }, k, bad).then(function () { return "no-error"; }, function (e) { return e.name; });
+    }).then(function (n) {
+      check("gcm-badtag", n, "OperationError");
+      return subtle.decrypt({ name: "AES-GCM", iv: iv, additionalData: aad, tagLength: 128 }, k, unhex("ff8b1fd6eac140f4881f4a4a4f44c064576ebf195c05360223ec2d26c5a94e6e0b8f2a45f36caa2a67245718d7432b14c8fed7fba63328a4bf0cf89a39a7bc16efe4eb51ce4be80f1bb4125a3f826e"));
+    }).then(function () { return "no-error"; }, function (e) { return e.name; }).then(function (n) {
+      check("gcm-oldct", n, "OperationError");
+    });
+  });
+});
+// ---- Stage 1: PBKDF2 ----
+step("pbkdf2", function () {
+  return subtle.importKey("raw", te.encode("password"), "PBKDF2", false, ["deriveBits"]).then(function (k) {
+    return subtle.deriveBits({ name: "PBKDF2", salt: te.encode("salt"), iterations: 1, hash: "SHA-1" }, k, 256).then(function (b) {
+      check("pbkdf2-1", hex(b), "0c60c80f961f0e71f3a9b524af6012062fe037a6e0f0eb94fe8fc46bdc637164");
+      return subtle.deriveBits({ name: "PBKDF2", salt: te.encode("salt"), iterations: 4096, hash: "SHA-1" }, k, 256);
+    }).then(function (b) {
+      check("pbkdf2-4096", hex(b), "4b007901b765489abead49d926f721d065a429c12e463f6c4cd79401085b03db");
+    });
+  });
+});
+// ---- Stage 1: HKDF (RFC 5869 TC1 shape; value from node webcrypto) ----
+step("hkdf", function () {
+  return subtle.importKey("raw", unhex("0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b"), "HKDF", false, ["deriveBits"]).then(function (k) {
+    return subtle.deriveBits({ name: "HKDF", salt: unhex("000102030405060708090a0b0c"), info: unhex("f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"), hash: "SHA-256" }, k, 336).then(function (b) {
+      check("hkdf-tc1", hex(b), "02f8a19c6594995cc20d2b0bce4e507e53b1f1f7a8e872cf70699105a2c393ab1ecf03c899c7f7696a18");
+    });
+  });
+});
+// ---- Stage 1: JWK round trip (AES-256-GCM) ----
+step("jwk-aes", function () {
+  var jwk = { kty: "oct", k: "AyM1AgP2hbrGzLVbnTu7NKsHF7Vdt24nLk5HuywCnmM", alg: "A256GCM", ext: true, key_ops: ["encrypt"] };
+  return subtle.importKey("jwk", jwk, { name: "AES-GCM" }, true, ["encrypt"]).then(function (k) {
+    return subtle.exportKey("raw", k).then(function (raw) {
+      check("jwk-aes-raw", hex(raw), "0323350203f685bac6ccb55b9d3bbb34ab0717b55db76e272e4e47bb2c029e63");
+      return subtle.exportKey("jwk", k);
+    }).then(function (j) {
+      check("jwk-aes-out", [j.kty, j.k, j.alg, j.ext, j.key_ops.join(",")].join("|"),
+            ["oct", jwk.k, "A256GCM", true, "encrypt"].join("|"));
+    });
+  });
+});
+// ---- Error shapes ----
+step("errors", function () {
+  var aes = subtle.importKey("raw", unhex("2b7e151628aed2a6abf7158809cf4f3c"), "AES-CBC", false, ["encrypt", "decrypt"]);
+  var ctrk = subtle.importKey("raw", unhex("2b7e151628aed2a6abf7158809cf4f3c"), "AES-CTR", false, ["encrypt"]);
+  function name(p) { return p.then(function () { return "no-error"; }, function (e) { return e.name; }); }
+  return Promise.all([aes, ctrk]).then(function (ks) {
+    var k = ks[0], ck = ks[1];
+    return name(subtle.digest("SHA-3", new Uint8Array(1))).then(function (n) {
+      check("err-unsupported-digest", n, "NotSupportedError");
+      return name(subtle.digest("MD5", new Uint8Array(1)));
+    }).then(function (n) {
+      check("err-md5", n, "NotSupportedError");
+      return name(subtle.sign("HMAC", k, new Uint8Array(1)));
+    }).then(function (n) {
+      check("err-wrongkey", n, "InvalidAccessError");
+      return name(subtle.encrypt({ name: "AES-CTR", counter: new Uint8Array(16), length: 24 }, ck, new Uint8Array(4)));
+    }).then(function (n) {
+      check("err-ctr-len24", n, "no-error");
+      return name(subtle.encrypt({ name: "AES-CTR", counter: new Uint8Array(16), length: 0 }, ck, new Uint8Array(4)));
+    }).then(function (n) {
+      check("err-ctr-len0", n, "OperationError");
+      return name(subtle.encrypt({ name: "AES-CTR", counter: new Uint8Array(8), length: 64 }, ck, new Uint8Array(4)));
+    }).then(function (n) {
+      check("err-ctr-counter8", n, "OperationError");
+      return name(subtle.encrypt({ name: "AES-CTR", counter: new Uint8Array(16), length: 64 }, k, new Uint8Array(4)));
+    }).then(function (n) {
+      check("err-cbckey-ctr", n, "InvalidAccessError");
+    });
+  });
+});
+
+// ---- Stage 2: RSASSA-PKCS1-v1_5 (2048) ----
+var RSA_SPKI = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwc0Pq73VjFXbe3d/Q92zuwaeOuNRAQEDYIFTkCBh4xeRGrCb6wsmHMbwI/KljQgL1kYUUp917dVimP28kYXsChzXznKxn+/54gdAUxyGOnsrYaGBqwOf30s47+Ax+YQVWseTUKQFVusaAYMy347RvWlGmeRmltPeoycYkjLye95YdChC/+asgv61MWu4MzgsfB1fpv4JHsqPYSypdlfld9T+pcwXT9VrzMbP09RAc+vVsi4KREunbSfUGTzV3wL+UR/W4ZzmkvcWcCwJfqC0P59XTigogqDuuacKKJKpHx1CJCYm1c7b3V2pKn+xQgqzOMyV/XxCjdw1fFZvNaWmFwIDAQAB";
+var RSA_PKCS8 = "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDBzQ+rvdWMVdt7d39D3bO7Bp4641EBAQNggVOQIGHjF5EasJvrCyYcxvAj8qWNCAvWRhRSn3Xt1WKY/byRhewKHNfOcrGf7/niB0BTHIY6eythoYGrA5/fSzjv4DH5hBVax5NQpAVW6xoBgzLfjtG9aUaZ5GaW096jJxiSMvJ73lh0KEL/5qyC/rUxa7gzOCx8HV+m/gkeyo9hLKl2V+V31P6lzBdP1WvMxs/T1EBz69WyLgpES6dtJ9QZPNXfAv5RH9bhnOaS9xZwLAl+oLQ/n1dOKCiCoO65pwookqkfHUIkJibVztvdXakqf7FCCrM4zJX9fEKN3DV8Vm81paYXAgMBAAECggEACOOc+mWkq+EsRgd/IN/EZKmzDERs7LzdKMoFyTCTDNWB5FWBcVB7mQpO7XctvMBHurZQLFIAGL6W3SmWQp5/6x7TjzaXixx4u7NVcfp29au8m6fKyMtLw/QxUl9YK3exew54ZVSAojH6aWNZLAPi/usbP+fIBNcG+TjL2bjYgnHlzXlFafWnGdX9FGWVWXmYjzHfmXL4eLQGRhy+LI5sVcvUx1Xl84JSDx/edPn+0o4rdbuPe3L5/FWL4e7B3L7Og6U54Q29Wt+CZoO7d+WpWX9PTeSAAlZGqugh7xYIIIlejySD7+4MrUKHEGwRzsg4NA3A9O5R2asVQDBKps9pAQKBgQD6mNTOtLwoKrxlZIUQ2gjjxg3p8NGvIQSdH81z+dKXlFM/UWJkXUDcg1UAncvUagKBhld5fkJILHEQcNwb1tzMMdyPoQVzG92iLvZLnLbRlBEKUH4tL9EgWrFwLn/mA2skP9ZjAUFeFTfIPPJAmJkMm+O6WTIR5DTQLzviCh+JQQKBgQDF+r6vHyGR2BTBtzaO5tDACtiMFP8NM7lt5oBl6y6ISrXRdIv+ywqh5lIqF9i/c5lx0Pes9jMmbC/Y/irrzzQOJRN1C9Kwj2HnkDraW8VUWWcOuDAJY6ZU0+e7xJgGKxFn8KdkEbNsIHHRAbmI8iu7tcfmJMb495Vu5sbZjXTBVwKBgQDKF75nBLJI4k4Upr/5GxzYM7y80Q0I4uPJowAZa3s96sxH3+YtclcAfplqadcbcnKa6jBZNk1VzyFPVPTtLpXZxsxMuFqgvfQ6+wx9ZeC5m2Myoj9fSZSpNvqpsZZLdK5PCXxnU3fX29ykiyICng2vcXhxq8UJULSWv8DXRbqxAQKBgHEHfuYsN9Y0L2WJXDSpwnRhvM/9DMBUz4DXIGcPpjlZrgQvLd4BvchA3pf5lV14ehpo23578Sf2jDquoYKPgYCx2jHw1hDHS3YQ+gjAbCCECjp1Hbe+lK/Ja3vf+YtL+1wEIQ0Yrf8FZvWUroBpAl7goYfbZ12svDvctZpvEEFxAoGBAN/js4Ij/hsTSdiPHbLJERzc2Nb4kJioYmhffvI0PZbByOwkUAs80bWU3zpHrBA3efGwAhxp1n9UT+499tTlxne75sBFXSiZUin2ZmgWUWmoE98pW5cF0J73FIHzB+ipy20+dgHqKrJg8+F7iwDvo/oaCHJ+Xwg5lHzQW0GYUl41";
+var SIG_V15 = "bW8iIhjjbp6Abb3HYAPhjBVVvgAvWmnX9TukCB+DDirPf6xjvktWsXwj8L3WhHot0BAlPANeVoyNIAh7eCVvXYKR3tVC+ElEke2WSpdsJm/h5uEk0kIfVeYt2ZWEA/o3Rj+tubSbhlSCAutENQPologPtJqI2g+Md4yVJOsYyCx3JmwEzGyv869BFz6eujtmg8HiUN0y8Kf8i5AUNB7ims+lLGXOnud2GZ0FiOYk1JiAdqbKG83qojjHtCgL0Bk5srJwK8YX5Op8f5KwMpkQLqPT9HOXj4HzBYW51pP+3mlxdV9blyxmZ1DN8uw3Rj1LLEkaVPAhtUqH0DF4HQK6vg==";
+var SIG_PSS = "esSpi2LIZdh4FoAxT0VbscBm+LzVT3NYrShtPzkEL0urkhYrBQza2kBsIKo9K1rPAvbDhGlmcsTuKlAyoDufffqaN9PDWDoDqJHr4JxyqYhsZK/VRMWRITR0b3v8aXBisAbUAasOza2We8IRZX9rSY6CKPthUBXOV9DUTYS6GJGdaKOMP4uXTlU6r5YIXMyGGNZTclGjs/LKVx55XE88oAP/etp6wr3EaoVEAfA+NgTrLcaFMPx4QcL7IeSVqdEgIFANwGKmNSmc8PDLOOzm9dlZwdFyqVqRtfPeWdZz2Vy3Dq9MIf4nW0X8q2cWNHUgSankAt18QQN6TG99zL0pXw==";
+var OAEP_CT = "fccPol4AlhrCBJ4I6Q8XcJk15jbl7AApse5rbRLdeF8vcIgOZTyUZjN+CO2JjQ12QsYzHivFTR4/uhRKHAyF7Fb7i4yJTW5mzYIyrFZoomUq4eCzRbIROgV1EjnHR+jhVEB/cqILAQoW8+OMoqrf0vgwmfjGvc0/3IUII8JOAP3VhnLNTHGMsGlRcoYVTCj3ccIL8uzOhboXKJoYOPHhB9gEMdP4Wfz1wcb3Jt5r79gZcBo1ecUYNMxkbOPpsGOsqoJOQhXbxTB4+DaaUK26OW21LjuAuS5vu0lGbVpcyoB31DMCUlx7C3H1+f8LFxF4VJ6I2TQeAwNypUrnO/f2HA==";
+var MSG = te.encode("sign me");
+var ECMSG = te.encode("ec message");
+var FOX = te.encode("The quick brown fox jumps over the lazy dog");
+var EC_SPKI = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAExA6dS7+bFDTdzqocxQaNl71FdTr8y1HT5ui28aoRoeb00lTWVRUxWLsLOUkiGAXP4g1D4o4aWR4s6En6GYDZ+w==";
+var EC_PKCS8 = "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgYAFjOk/Wme8m3mRMde/+ZDkBr9qBWL3RnEQEwA7X1qShRANCAATEDp1Lv5sUNN3OqhzFBo2XvUV1OvzLUdPm6LbxqhGh5vTSVNZVFTFYuws5SSIYBc/iDUPijhpZHizoSfoZgNn7";
+var ECDSA_SIG = "MEYCIQDzY+iF9oJD46YL8eQ6NaXUstlauq1ZHnbOPvewv01BugIhAPhIzYGQ0NF9bjV0FA7yJBqEgrPckQeNc3UH53v7aZ5G";
+function errName(p) { return p.then(function () { return "no-error"; }, function (e) { return e.name; }); }
+step("rsa-import", function () {
+  return Promise.all([subtle.importKey("spki", b64d(RSA_SPKI), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["verify"]),
+                      subtle.importKey("pkcs8", b64d(RSA_PKCS8), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["sign"])]).then(function (ks) {
+    check("rsa-modulus-len", ks[0].algorithm.modulusLength, 2048);
+    return subtle.verify("RSASSA-PKCS1-v1_5", ks[0], b64d(SIG_V15), MSG).then(function (ok) {
+      check("rsa-v15-verify", ok, true);
+      return subtle.sign("RSASSA-PKCS1-v1_5", ks[1], MSG);
+    }).then(function (sig) {
+      check("rsa-v15-sign", b64e(sig), SIG_V15);
+      return subtle.verify("RSASSA-PKCS1-v1_5", ks[0], sig, MSG);
+    }).then(function (ok) {
+      check("rsa-v15-selfverify", ok, true);
+      return subtle.exportKey("spki", ks[0]);
+    }).then(function (spki) {
+      check("rsa-export-spki", b64e(spki), RSA_SPKI);
+      return subtle.exportKey("pkcs8", ks[1]);
+    }).then(function (pkcs8) {
+      check("rsa-export-pkcs8", b64e(pkcs8), RSA_PKCS8);
+      return subtle.verify("RSASSA-PKCS1-v1_5", ks[0], b64d(SIG_V15), te.encode("wrong"));
+    }).then(function (ok) {
+      check("rsa-v15-badmsg", ok, false);
+    });
+  });
+});
+step("rsa-pss", function () {
+  return Promise.all([subtle.importKey("spki", b64d(RSA_SPKI), { name: "RSA-PSS", hash: "SHA-256" }, true, ["verify"]),
+                      subtle.importKey("pkcs8", b64d(RSA_PKCS8), { name: "RSA-PSS", hash: "SHA-256" }, true, ["sign"])]).then(function (ks) {
+    var P = { name: "RSA-PSS", saltLength: 32 };
+    check("rsa-pss-hash", ks[0].algorithm.hash.name, "SHA-256");
+    check("rsa-pss-modlen", ks[0].algorithm.modulusLength, 2048);
+    return subtle.verify(P, ks[0], b64d(SIG_PSS), MSG).then(function (ok) {
+      check("rsa-pss-verify", ok, true);
+      return subtle.sign(P, ks[1], MSG);
+    }).then(function (sig) {
+      check("rsa-pss-sign-len", sig.byteLength, 256);
+      return subtle.verify(P, ks[0], sig, MSG);
+    }).then(function (ok) {
+      check("rsa-pss-selfverify", ok, true);
+      return subtle.verify(P, ks[0], b64d(SIG_PSS), te.encode("wrong"));
+    }).then(function (ok) {
+      check("rsa-pss-badmsg", ok, false);
+    });
+  });
+});
+step("rsa-oaep", function () {
+  var OE = { name: "RSA-OAEP" };
+  return Promise.all([subtle.importKey("spki", b64d(RSA_SPKI), { name: "RSA-OAEP", hash: "SHA-256" }, true, ["encrypt"]),
+                      subtle.importKey("pkcs8", b64d(RSA_PKCS8), { name: "RSA-OAEP", hash: "SHA-256" }, true, ["decrypt"])]).then(function (ks) {
+    return subtle.decrypt(OE, ks[1], b64d(OAEP_CT)).then(function (pt) {
+      check("rsa-oaep-decrypt", hex(pt), hex(MSG));
+      return subtle.encrypt(OE, ks[0], MSG);
+    }).then(function (ct) {
+      check("rsa-oaep-ct-len", ct.byteLength, 256);
+      return subtle.decrypt(OE, ks[1], ct);
+    }).then(function (pt) {
+      check("rsa-oaep-roundtrip", hex(pt), hex(MSG));
+      var long190 = new Uint8Array(190);
+      for (var i = 0; i < 190; i++) long190[i] = (i * 7 + 3) & 255;
+      return subtle.encrypt(OE, ks[0], long190);
+    }).then(function (ct) {
+      return subtle.decrypt(OE, ks[1], ct);
+    }).then(function (pt) {
+      var u190 = new Uint8Array(pt), ok = u190.length === 190;
+      for (var i = 0; i < 190; i++) ok = ok && (u190[i] === ((i * 7 + 3) & 255));
+      check("rsa-oaep-190", ok, true);
+      var bad = b64d(OAEP_CT);
+      bad[bad.length - 1] ^= 1;
+      return subtle.decrypt(OE, ks[1], bad);
+    }).then(function () {
+      check("rsa-oaep-badct", "resolved", "OperationError");
+    }, function (e) {
+      check("rsa-oaep-badct", e.name, "OperationError");
+    });
+  });
+});
+// DER ECDSA signature (SEQUENCE { INTEGER r, INTEGER s }) -> raw r||s each of `n` bytes (WebCrypto raw form)
+function derToRaw(der, n) {
+  function rdInt(d, pos) {                 // returns [valueBytesRightAligned(n), nextPos]
+    if (d[pos] !== 2) throw new Error("bad DER int tag");
+    var len = d[pos + 1], p = pos + 2, v = new Uint8Array(n), i;
+    var skip = 0;
+    while (skip < len && d[p + skip] === 0) skip++;   // strip leading zero(s) of the DER INTEGER
+    for (i = 0; i < len - skip; i++) v[n - (len - skip) + i] = d[p + skip + i];
+    return [v, p + len];
+  }
+  if (der[0] !== 0x30) throw new Error("bad DER seq tag");
+  var a = rdInt(der, 2), b = rdInt(der, a[1]), out = new Uint8Array(2 * n), j;
+  for (j = 0; j < n; j++) { out[j] = a[0][j]; out[n + j] = b[0][j]; }
+  return out;
+}
+
+step("ec", function () {
+  return Promise.all([subtle.importKey("spki", b64d(EC_SPKI), { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]),
+                      subtle.importKey("pkcs8", b64d(EC_PKCS8), { name: "ECDSA", namedCurve: "P-256" }, true, ["sign"])]).then(function (ks) {
+    check("ec-curve", ks[0].algorithm.namedCurve, "P-256");
+    return subtle.verify({ name: "ECDSA", hash: "SHA-256" }, ks[0], derToRaw(b64d(ECDSA_SIG), 32), ECMSG).then(function (ok) {
+      check("ecdsa-verify", ok, true);
+      return subtle.sign({ name: "ECDSA", hash: "SHA-256" }, ks[1], ECMSG);
+    }).then(function (sig) {
+      check("ecdsa-sign-len", sig.byteLength, 64);
+      return subtle.verify({ name: "ECDSA", hash: "SHA-256" }, ks[0], sig, ECMSG);
+    }).then(function (ok) {
+      check("ecdsa-sign+verify", ok, true);
+      return subtle.verify({ name: "ECDSA", hash: "SHA-256" }, ks[0], derToRaw(b64d(ECDSA_SIG), 32), te.encode("wrong"));
+    }).then(function (ok) {
+      check("ecdsa-badmsg", ok, false);
+      return subtle.exportKey("spki", ks[0]);
+    }).then(function (spki) {
+      check("ec-export-spki", b64e(spki), EC_SPKI);
+      return subtle.exportKey("pkcs8", ks[1]);
+    }).then(function (pkcs8) {
+      check("ec-export-pkcs8", b64e(pkcs8), EC_PKCS8);
+    });
+  });
+});
+
+step("ecdh", function () {
+  return subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]).then(function (a) {
+    return subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]).then(function (b) {
+      return Promise.all([subtle.deriveBits({ name: "ECDH", public: b.publicKey }, a.privateKey, 256),
+                          subtle.deriveBits({ name: "ECDH", public: a.publicKey }, b.privateKey, 256)]);
+    }).then(function (secrets) {
+      check("ecdh-agree", hex(secrets[0]), hex(secrets[1]));
+      check("ecdh-len", secrets[0].byteLength, 32);
+    });
+  });
+});
+step("ecdsa-gen", function () {
+  return subtle.generateKey({ name: "ECDSA", namedCurve: "P-384" }, false, ["sign", "verify"]).then(function (kp) {
+    return subtle.sign({ name: "ECDSA", hash: "SHA-384" }, kp.privateKey, FOX).then(function (sig) {
+      return subtle.verify({ name: "ECDSA", hash: "SHA-384" }, kp.publicKey, sig, FOX);
+    }).then(function (ok) {
+      check("ecdsa-p384", ok, true);
+    });
+  });
+});
+step("rsa-gen", function () {
+  return subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+                            true, ["sign", "verify"]).then(function (kp) {
+    check("rsa-gen-modulus", kp.privateKey.algorithm.modulusLength, 2048);
+    return subtle.sign("RSASSA-PKCS1-v1_5", kp.privateKey, FOX).then(function (sig) {
+      check("rsa-gen-sig-len", sig.byteLength, 256);
+      return subtle.verify("RSASSA-PKCS1-v1_5", kp.publicKey, sig, FOX);
+    }).then(function (ok) {
+      check("rsa-gen-signverify", ok, true);
+      return subtle.exportKey("pkcs8", kp.privateKey);
+    }).then(function (pkcs8) {
+      return subtle.importKey("pkcs8", pkcs8, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["sign"]);
+    }).then(function (k2) {
+      return subtle.sign("RSASSA-PKCS1-v1_5", k2, FOX);
+    }).then(function (sig2) {
+      return subtle.verify("RSASSA-PKCS1-v1_5", kp.publicKey, sig2, FOX);
+    }).then(function (ok) {
+      check("rsa-gen-pkcs8-roundtrip", ok, true);
+      return subtle.exportKey("jwk", kp.publicKey);
+    }).then(function (jwk) {
+      check("rsa-gen-jwk", jwk.kty + "/" + jwk.alg + "/" + (jwk.n.length > 200), "RSA/RS256/true");
+    });
+  });
+});
+step("rsa-pss-gen", function () {
+  return subtle.generateKey({ name: "RSA-PSS", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+                            false, ["sign", "verify"]).then(function (kp) {
+    var P = { name: "RSA-PSS", saltLength: 64 }, sig = null;
+    return subtle.sign(P, kp.privateKey, FOX).then(function (s) {
+      sig = s;
+      check("rsa-pss-gen-len", sig.byteLength, 256);
+      return subtle.verify(P, kp.publicKey, sig, FOX);
+    }).then(function (ok) {
+      check("rsa-pss-gen-signverify", ok, true);
+      return subtle.verify({ name: "RSA-PSS", saltLength: 32 }, kp.publicKey, sig, FOX);
+    }).then(function (ok) {
+      check("rsa-pss-gen-wrongsalt", ok, false);
+    });
+  });
+});
+step("ec-gen-jwk", function () {
+  return subtle.generateKey({ name: "ECDSA", namedCurve: "P-521" }, true, ["sign", "verify"]).then(function (kp) {
+    var ES = { name: "ECDSA", hash: "SHA-512" };
+    return subtle.sign(ES, kp.privateKey, FOX).then(function (sig) {
+      check("ecdsa-p521-len", sig.byteLength, 132);
+      return subtle.verify(ES, kp.publicKey, sig, FOX);
+    }).then(function (ok) {
+      check("ecdsa-p521", ok, true);
+      return subtle.exportKey("jwk", kp.privateKey);
+    }).then(function (jwk) {
+      check("ec-jwk", jwk.kty + "/" + jwk.crv + "/" + (jwk.d.length > 80), "EC/P-521/true");
+      return subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-521" }, true, ["sign"]);
+    }).then(function (k2) {
+      return subtle.sign(ES, k2, FOX);
+    }).then(function (sig2) {
+      return subtle.verify(ES, kp.publicKey, sig2, FOX);
+    }).then(function (ok) {
+      check("ec-jwk-roundtrip", ok, true);
+    });
+  });
+});
+step("unsupported", function () {
+  return errName(subtle.digest("SHA-256-CRYPT", FOX)).then(function (n) {
+    check("unsupported-digest", n, "NotSupportedError");
+    return errName(subtle.importKey("raw", new Uint8Array(16), { name: "AES-CFB", length: 128 }, true, ["encrypt"]));
+  }).then(function (n) {
+    check("unsupported-aes-cfb", n, "NotSupportedError");
+    return errName(subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]));
+  }).then(function (n) {
+    check("unsupported-ed25519", n, "NotSupportedError");
+    return errName(subtle.importKey("spki", b64d(RSA_SPKI), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, true, ["sign"]));
+  }).then(function (n) {
+    check("spki-sign-usage", n, "SyntaxError");
+  });
+});
+runSteps(0);
+
+</script></body></html>

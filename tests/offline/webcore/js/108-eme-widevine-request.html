@@ -1,0 +1,152 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>eme-widevine-request</title></head><body><script>
+// 108 - EME stage 1: Widevine CDM license-request round (plus ClearKey sanity).
+// Served from http://127.0.0.1:8642 (a secure context) and evaluated by webprobe (window.RESULT).
+var __fails = [], __errs = [], __log = [];
+window.onerror = function (m, s, l) { __errs.push(String(m) + "@" + l); return true; };
+function check(name, actual, expected) {
+  if (actual === expected) { __log.push(name + ":ok"); return true; }
+  __fails.push(name + " got=" + String(actual).substr(0, 80) + " want=" + String(expected).substr(0, 80)); return false;
+}
+function finish(test) {
+  if (window.RESULT) return;
+  if (__errs.length) __fails = __fails.concat(__errs);
+  window.RESULT = (__fails.length ? "FAIL " + test + " | " + __fails.join(" | ") : "PASS " + test) + " | " + __log.join(" ");
+}
+setTimeout(function () { finish("108-eme-widevine (timeout)"); }, 17000);
+
+var steps = [];
+function step(name, fn) { steps.push({ name: name, fn: fn }); }
+function runSteps(i) {
+  if (i >= steps.length) { finish("108-eme-widevine"); return; }
+  var s = steps[i], p;
+  try { p = s.fn(); } catch (e) { __fails.push(s.name + " threw " + e); runSteps(i + 1); return; }
+  p.then(function () { runSteps(i + 1); }, function (e) { __fails.push(s.name + " rejected " + e); runSteps(i + 1); });
+}
+function isNotSupportedError(e) { return e && (e.name === "NotSupportedError" || e.code === 9); }
+
+// --- helpers: bytes ---
+function strBytes(s) { var u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 0xff; return u; }
+function u32be(v) { return new Uint8Array([(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]); }
+function concatArrays(list) { var n = 0, i, k; for (i = 0; i < list.length; i++) n += list[i].length;
+  var out = new Uint8Array(n); k = 0; for (i = 0; i < list.length; i++) { out.set(list[i], k); k += list[i].length; } return out; }
+
+// Widevine PSSH v0 box: FullBox header, the Widevine system ID, then a WidevinePsshData protobuf
+// { field 1: content_id (bytes), field 2: provider (string) }. This is what YouTube/bitmovin dash manifests carry.
+function widevinePssh() {
+  var contentId = strBytes("SL_108_eme_widevine_request");
+  var provider = strBytes("youtube");
+  var payload = concatArrays([
+    new Uint8Array([0x0a, contentId.length]), contentId,           // field 1, wire type 2
+    new Uint8Array([0x12, provider.length]), provider]);           // field 2, wire type 2
+  var systemId = new Uint8Array([0xed, 0xef, 0x8b, 0xa9, 0x79, 0xd6, 0x4a, 0xce, 0xa3, 0xc8, 0x27, 0xdc, 0xd5, 0x1d, 0x21, 0xed]);
+  var body = concatArrays([new Uint8Array([0, 0, 0, 0]), systemId, u32be(payload.length), payload]);
+  return concatArrays([u32be(8 + body.length), strBytes("pssh"), body]);
+}
+
+// 'keyids' initData for the ClearKey sanity check: a JWK set with one 16-byte key.
+function clearKeyInitData() {
+  var jwk = JSON.stringify({ keys: [{ kty: "oct", k: "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", kid: "AAECAwQFBgcICQoLDA0ODw" }], version: 1 });
+  return strBytes(jwk);
+}
+
+var nav = window.navigator;
+var haveEME = typeof nav.requestMediaKeySystemAccess === "function" && typeof window.MediaKeys === "function";
+var haveClearKey = false, haveWidevine = false;
+var widevineKeys = null, sessions = [];
+
+step("present", function () {
+  check("rMKSA", typeof nav.requestMediaKeySystemAccess, "function");
+  check("MediaKeys", typeof window.MediaKeys, "function");
+  check("MediaKeySession", typeof window.MediaKeySession, "function");
+  return Promise.resolve();
+});
+
+// Which key systems are offered at all (decides SKIP vs real challenge below).
+step("probe", function () {
+  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"] }]).then(function (a) {
+    haveClearKey = true; __log.push("clearkey:offered");
+  }, function (e) { __fails.push("clearkey not offered " + e); })
+  .then(function () {
+    return nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }])
+      .then(function (a) { haveWidevine = true; __log.push("widevine:offered"); }, function (e) { __log.push("widevine:not-offered " + (e && e.name)); });
+  });
+});
+
+// ClearKey sanity: the in-tree CDM must still answer a 'keyids' generateRequest with a 'license-request' message.
+step("clearkey-message", function () {
+  if (!haveClearKey) { __fails.push("clearkey-missing"); return Promise.resolve(); }
+  return nav.requestMediaKeySystemAccess("org.w3.clearkey", [{ initDataTypes: ["keyids"] }])
+    .then(function (access) { check("ck-keySystem", access.keySystem, "org.w3.clearkey"); return access.createMediaKeys(); })
+    .then(function (mediaKeys) { check("ck-createMediaKeys", typeof mediaKeys.createSession, "function");
+      var s = mediaKeys.createSession("temporary");
+      return new Promise(function (resolve) {
+        s.addEventListener("message", function (ev) { check("ck-messageType", ev.messageType, "license-request"); check("ck-msgLen", ev.message.length > 0, true); resolve(); });
+        s.generateRequest("keyids", clearKeyInitData()).then(function () { check("ck-generateRequest", true, true); }, function (e) { __fails.push("ck-generateRequest " + e); resolve(); });
+      }); });
+});
+
+// An unsupported configuration must be rejected with NotSupportedError (the bogus codec is caught by our
+// supportsConfigurationWithRestrictions, the bogus initDataTypes by the generic path).
+step("widevine-rejects-bogus", function () {
+  if (!haveWidevine) return Promise.resolve();
+  return nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="bogus99.99"' }] }])
+    .then(function () { __fails.push("bogus codec accepted"); }, function (e) { check("wv-bogus-rejects", isNotSupportedError(e), true); })
+    .then(function () {
+      return nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["bogus-init"] }])
+        .then(function () { __fails.push("bogus initDataTypes accepted"); }, function (e) { check("wv-bogusInit-rejects", isNotSupportedError(e), true); });
+    });
+});
+
+// The real round: access -> createMediaKeys -> createSession("temporary") -> generateRequest("cenc", pssh) -> message.
+step("widevine-license-request", function () {
+  if (!haveWidevine) { __log.push("SKIP: no CDM"); return Promise.resolve(); }
+  var mediaKeys, session;
+  return nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"], videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }] }])
+    .then(function (access) {
+      check("wv-keySystem", access.keySystem, "com.widevine.alpha");
+      check("wv-getConfiguration", typeof access.getConfiguration, "function");
+      return access.createMediaKeys();
+    })
+    .then(function (mk) {
+      mediaKeys = mk; widevineKeys = mk; check("wv-createMediaKeys", typeof mk.createSession, "function");
+      session = mk.createSession("temporary"); sessions.push(session);
+      check("wv-sessionType", session.sessionType, "temporary");
+      return new Promise(function (resolve, reject) {
+        var settled = false;
+        session.addEventListener("message", function (ev) {
+          if (settled) return; settled = true;
+          check("wv-messageType", ev.messageType, "license-request");
+          check("wv-challengeLen>100", ev.message && ev.message.byteLength > 100, true);
+          __log.push("wv-challenge=" + (ev.message ? ev.message.byteLength : -1));
+          resolve();
+        });
+        session.generateRequest("cenc", widevinePssh()).then(function () {
+          check("wv-generateRequest", true, true);
+          check("wv-sessionId", session.sessionId.length > 0, true);
+        }, function (e) { __fails.push("wv-generateRequest " + e); if (!settled) { settled = true; resolve(); } });
+        setTimeout(function () { if (!settled) { settled = true; __fails.push("wv-no-message 5s"); resolve(); } }, 5000);
+      });
+    });
+});
+
+// A second session on the same MediaKeys works and closes cleanly.
+step("widevine-second-session", function () {
+  if (!haveWidevine) return Promise.resolve();
+  var s2 = widevineKeys.createSession("temporary"); sessions.push(s2);
+  return new Promise(function (resolve, reject) {
+    s2.addEventListener("message", function (ev) { check("wv2-msgLen>100", ev.message.byteLength > 100, true); resolve(); });
+    s2.generateRequest("cenc", widevinePssh()).then(null, function (e) { __fails.push("wv2-generateRequest " + e); resolve(); });
+    setTimeout(function () { __fails.push("wv2-no-message 5s"); resolve(); }, 5000);
+  })
+  .then(function () { return s2.close(); })
+  .then(function () { check("wv2-close", typeof s2.closed.then === "function", true); },
+        function (e) { __fails.push("wv2-close " + e); });
+});
+
+step("close-first-session", function () {
+  if (!haveWidevine || !sessions.length) return Promise.resolve();
+  return sessions[0].close().then(function () { check("wv-close", true, true); }, function (e) { __fails.push("wv-close " + e); });
+});
+
+runSteps(0);
+</script></body></html>
