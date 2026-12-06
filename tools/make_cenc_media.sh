@@ -46,7 +46,10 @@ done
 python3 - "$OUT" "$KID" "$SYSTEM_ID" <<'EOF'
 import struct, sys
 out, kid, system_id = sys.argv[1], bytes.fromhex(sys.argv[2]), bytes.fromhex(sys.argv[3])
-pssh = struct.pack(">I4sI", 32 + 4 + 16, b"pssh", 1) + system_id + struct.pack(">I", 1) + kid + struct.pack(">I", 0)
+# full box: version (1 byte) = 1, flags (3 bytes) = 0 -- packing the version+flags as one
+# big-endian uint32 would make it a version-0 box whose "flags" are 1 and whose KID list
+# is then read as the (empty) data size: the page would get a pssh without key IDs.
+pssh = struct.pack(">I4s", 52, b"pssh") + bytes([1, 0, 0, 0]) + system_id + struct.pack(">I", 1) + kid + struct.pack(">I", 0)
 assert len(pssh) == 52
 for name in ("v-init.mp4", "a-init.mp4"):
     path = f"{out}/{name}"
