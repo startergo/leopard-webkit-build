@@ -88,6 +88,9 @@ if [ "$SUITE" = js ] || [ "$SUITE" = all ]; then
     b="$(basename "$t" .html)"; [ -n "$ONLY" ] && [[ "$b" != *$ONLY* ]] && continue; ran=$((ran+1))
     r="$(ssh -o BatchMode=yes "$HOST" "$RUN http://127.0.0.1:$PORT/js/$b.html window.RESULT 20 2>/dev/null")"
     case "$r" in "PASS "*) echo "PASS $b";; *) echo "FAIL $b: ${r:-<no result / crash>}" | cut -c1-600; fails=$((fails+1));; esac
+    if [ -n "${WEBPROBE_STDERR:-}" ]; then # diagnostics only: re-run the page keeping the browser's stderr in local /tmp/webprobe-stderr-$b.log; default behaviour unchanged
+      "ssh" -o BatchMode=yes "$HOST" "cd $REMOTE && DYLD_FRAMEWORK_PATH=$RFW DYLD_LIBRARY_PATH=$RFW perl -e 'alarm 60; exec @ARGV' ./webprobe http://127.0.0.1:$PORT/js/$b.html window.RESULT 20 2>&1 >/dev/null" > "/tmp/webprobe-stderr-$b.log"; echo "stderr of $b kept locally: /tmp/webprobe-stderr-$b.log"
+    fi
   done
   ssh -o BatchMode=yes "$HOST" 'kill $(cat /tmp/wkgate-http.pid) 2>/dev/null; rm -f /tmp/wkgate-http.pid'
 fi
