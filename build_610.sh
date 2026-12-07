@@ -391,6 +391,10 @@ EHTYPE_EOF
     clang -target $ARCH-apple-macos10.6 -arch $ARCH -isysroot "$SDK_DIR" \
         -I"$OVERLAY_DIR" -c "$CM/objc_class_stubs.m" -o "$CM/objc_class_stubs.o" \
         -fallow-unsupported 2>&1 | tail -3
+    cp "$OV605/leopard_selector_compat.m" "$CM/leopard_selector_compat.m"
+    clang -target $ARCH-apple-macos10.6 -arch $ARCH -isysroot "$SDK_DIR" -fblocks \
+        -c "$CM/leopard_selector_compat.m" -o "$CM/leopard_selector_compat.o" \
+        -fallow-unsupported 2>&1 | tail -3
 
     WOFF2_SRC="$SOURCE_DIR/Source/ThirdParty/woff2/src"
     BROTLI_SRC="$SOURCE_DIR/Source/ThirdParty/brotli/dec"
@@ -522,7 +526,7 @@ phase4_cmake() {
 
     local LINKER_FLAGS="-target $ARCH-apple-macos10.6"
     # NO wk_stubs (WSI eliminated in 605); NO WebKitLibraries link path.
-    LINKER_FLAGS="$LINKER_FLAGS $BUILD_DIR/cmake/sdk_stubs_605.o $BUILD_DIR/cmake/leopard_compat.o $BUILD_DIR/cmake/objc_class_stubs.o $BUILD_DIR/cmake/protocol_stubs.o $BUILD_DIR/cmake/ehtype_stubs.o"
+    LINKER_FLAGS="$LINKER_FLAGS $BUILD_DIR/cmake/sdk_stubs_605.o $BUILD_DIR/cmake/leopard_compat.o $BUILD_DIR/cmake/objc_class_stubs.o $BUILD_DIR/cmake/leopard_selector_compat.o $BUILD_DIR/cmake/protocol_stubs.o $BUILD_DIR/cmake/ehtype_stubs.o"
     for wo in wk_woff2_wrap woff2_woff2_dec woff2_woff2_common woff2_table_tags woff2_variable_length woff2_transform woff2_glyph woff2_font woff2_normalize woff2_woff2_out brotli_decode brotli_state brotli_huffman brotli_bit_reader brotli_dictionary; do
         LINKER_FLAGS="$LINKER_FLAGS $BUILD_DIR/cmake/$wo.o"
     done
