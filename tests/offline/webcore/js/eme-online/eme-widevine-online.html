@@ -140,7 +140,7 @@ function onMessage(e) {
 }
 function onKeystatuses(e) {
   var st = [];
-  session.keyStatuses.forEach(function (kid, status) { st.push(status); if (status === "usable") keyUsable = true; });
+  session.keyStatuses.forEach(function (status, kid) { /* maplike: (value, key) */ st.push(status); if (status === "usable") keyUsable = true; });
   trace("keys " + st.join(","));
   if (!st.length) trace("keys (empty)");
   if (keyUsable) trace("key usable");
