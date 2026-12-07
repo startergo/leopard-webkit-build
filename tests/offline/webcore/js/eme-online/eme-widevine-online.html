@@ -4,7 +4,7 @@
 // (window.RESULT). Media mirror: ../media/eme/wv/ = Shaka "angel-one" Widevine demo asset (video avc1.42c01e 192x144 +
 // audio mp4a.40.2, 'cenc', 15 x 4 s segments each, one Widevine pssh in both init segments). License server by default
 // https://cwip-shaka-proxy.appspot.com/no_auth (accepts unsigned, non-VMP clients).
-// Query (all optional): lic=<url>  mpd=<url>  remote=1 (fetch the asset from storage.googleapis.com instead of the mirror)
+// Query (all optional): lic=<url>  mpd=<url>  video=<file, e.g. v-0576p-1400k-libx264.mp4 with remote=1>  remote=1 (fetch the asset from storage.googleapis.com instead of the mirror)
 //                     passTime=<s> (default 10)  skipNet=1 (skip the reachability probe)
 // What must happen: append init -> 'encrypted' (initDataType 'cenc') -> generateRequest -> 'message' -> XHR license ->
 // update() -> keystatuseschange 'usable' -> held packets resume -> video plays with frames decoded, corruptedVideoFrames 0.
@@ -159,7 +159,7 @@ function bufferedEnd(sb) { var b = sb.buffered; return b.length ? b.end(b.length
 step("media", function () {
   var base = CFG.remote ? "https://storage.googleapis.com/shaka-demo-assets/angel-one-widevine/" : "../media/eme/wv/";
   if (CFG.mpd) base = CFG.mpd.replace(/[^\/]*$/, "");
-  var names = { video: "v-0144p-0100k-libx264.mp4", audio: "a-eng-0128k-aac-2c.mp4" };
+  var names = { video: getQ("video", "v-0144p-0100k-libx264.mp4"), audio: "a-eng-0128k-aac-2c.mp4" };
   // MPD fetch failure is not fatal (the mirror only ships the two media files).
   var mpd = fetchU8(base + "dash.mpd").then(function () { trace("mpd ok"); }, function () { trace("mpd unavailable"); });
   var video = fetchU8(base + names.video), audio = fetchU8(base + names.audio);
