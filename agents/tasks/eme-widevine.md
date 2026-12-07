@@ -52,3 +52,9 @@ PlatformMac.cmake / Sources*.txt, tests/offline/webcore/js/eme-online/* and 108/
 ## Done
 FINAL REPORT (first line FINAL REPORT): design, protocol v3, frame transfer + measured cost, files, gate output,
 what the online run needs the supervisor to check, remaining (VMP, persistent licenses, HW decode).
+
+## SUPERVISOR NOTE (2026-12-07 01:35) - also fix page 114 flake
+Main 1efc69d3ea (= your stage 3 + supervisor online fixes) fails 114 in 3 of 4 runs on macmini: "appended v=8.01 a=2.02",
+playback stops at currentTime 2.02 (audio SourceBuffer stops after the first segment; video fine). 115 and 87 pass.
+Find why the audio append stalls (encrypted audio, ClearKey decryptor) and fix it alongside stage 4; 114 must pass 3/3.
+
