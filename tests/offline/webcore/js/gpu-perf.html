@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<!-- Manual CPU-comparison page for the video present path (not part of the gate: no number prefix).
+     ?v=<file in media/gpu> &secs=<seconds>. RESULT: "DONE decoded=N dropped=N t=..." -->
+<html><body style="margin:0;background:#000">
+<video id="v" muted loop playsinline style="width:960px;height:540px"></video>
+<script>
+function q(k, d) { var m = new RegExp("[?&]" + k + "=([^&]*)").exec(location.search); return m ? decodeURIComponent(m[1]) : d; }
+var v = document.getElementById("v"), secs = +q("secs", "20");
+v.src = "media/gpu/" + q("v", "perf720.mp4");
+v.play();
+setTimeout(function () {
+  var q2 = v.getVideoPlaybackQuality ? v.getVideoPlaybackQuality() : {};
+  window.RESULT = "DONE decoded=" + (v.webkitDecodedFrameCount || q2.totalVideoFrames || 0) + " dropped=" + (v.webkitDroppedFrameCount || q2.droppedVideoFrames || 0) + " t=" + v.currentTime.toFixed(1) + " " + v.videoWidth + "x" + v.videoHeight;
+}, secs * 1000);
+</script></body></html>

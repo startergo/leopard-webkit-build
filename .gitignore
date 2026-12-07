@@ -57,3 +57,6 @@ patches-610/overlay/leopard_missing_symbols.cpp
 build-jsc-host/out*/
 bundle/tls12-system/
 *.pyc
+tests/offline/webcore/js/media/gpu/perf720.mp4
+tests/offline/webcore/js/media/gpu/perf1080.mp4
+shots/

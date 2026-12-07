@@ -1,0 +1,49 @@
+<!doctype html><script src="_check.js"></script>
+<body><script>
+// GPU present path (FFmpegCAGLPresentPipeline): decoded frames go Y/U/V planes -> GL textures -> GLSL -> CAOpenGLLayer.
+// Plays generated H.264 colour-bar clips (testsrc2: known bars + a moving marker) through the plain <video> element and
+// checks via getVideoPlaybackQuality that frames are presented at the clip rate with few drops, that the picture keeps
+// advancing in every window (not frozen on one texture), and that size/duration are right. media/gpu/bars.mp4 = 640x360,
+// 12 s, colourspace unspecified (BT.601 path); media/gpu/bars709.mp4 = 1280x720, 6 s, BT.709 limited range.
+var T = "116-gpu-present-colourbars", pending = 0, results = [];
+setTimeout(function () { if (!window.RESULT) { check("timeout", "pending " + pending, "0"); finish(T); } }, 45000);
+function frames(el) { if (!el.getVideoPlaybackQuality) return null; var q = el.getVideoPlaybackQuality(); return { shown: q.totalVideoFrames - q.droppedVideoFrames, dropped: q.droppedVideoFrames, total: q.totalVideoFrames }; }
+function done1() { if (--pending === 0) { window.MARKS = results.join(" "); finish(T); } }
+function runClip(label, src, w, h, duration, fps, after) {
+  var v = document.createElement("video"), f0 = null, t0 = 0, windows = 0, bad = 0, maxDropRatio = 0, ended = false;
+  v.muted = true; v.preload = "auto"; v.src = src; document.body.appendChild(v);
+  v.addEventListener("error", function () { check(label + " error", "code " + (v.error && v.error.code), "no error"); done1(); });
+  v.addEventListener("loadedmetadata", function () {
+    check(label + " size", v.videoWidth + "x" + v.videoHeight, w + "x" + h);
+    check(label + " duration", Math.abs(v.duration - duration) < 0.5, "true");
+    var p = v.play(); if (p && p.catch) p.catch(function (e) { check(label + " play()", e.name, "resolved"); done1(); });
+  });
+  // Every 1 s: the presented-frame count must have grown by at least half the clip rate, and drops must stay small.
+  v.addEventListener("timeupdate", function () {
+    var f = frames(v); if (!f) return;
+    if (f0 === null) { if (v.currentTime < 0.5) return; f0 = f; t0 = v.currentTime; return; }
+    var dt = v.currentTime - t0; if (dt < 1.0 || ended) return;
+    var df = f.shown - f0.shown; windows++;
+    if (df < dt * fps * 0.5) bad++;
+    var ratio = f.total ? f.dropped / f.total : 0; if (ratio > maxDropRatio) maxDropRatio = ratio;
+    results.push(label + ":w" + windows + "+" + df + "f/" + dt.toFixed(1) + "s");
+    f0 = f; t0 = v.currentTime;
+  });
+  v.addEventListener("ended", function () {
+    ended = true;
+    var f = frames(v);
+    check(label + " getVideoPlaybackQuality", !!f, "true");
+    check(label + " frames presented", f && f.shown >= duration * fps * 0.6, "true");
+    check(label + " windows with frozen picture", bad, "0");
+    check(label + " dropped ratio < 15%", maxDropRatio < 0.15, "true");
+    results.push(label + ":total=" + (f && f.total) + "/dropped=" + (f && f.dropped) + "/windows=" + windows);
+    v.parentNode.removeChild(v);
+    if (after) after(); // clips run one after another: two concurrent decodes on a 2-core mini would skew the drop counts
+    done1();
+  });
+}
+try {
+  pending++; // the second clip is started by the first one's completion
+  runClip("bars601", "media/gpu/bars.mp4", 640, 360, 12, 30, function () { runClip("bars709", "media/gpu/bars709.mp4", 1280, 720, 6, 30); });
+} catch (e) { check("setup", String(e), "no throw"); finish(T); }
+</script>
