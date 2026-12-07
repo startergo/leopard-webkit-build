@@ -98,6 +98,20 @@ step("widevine-rejects-bogus", function () {
     });
 });
 
+// Amazon's shape: one configuration offering avc1 AND av01 (and an HW_SECURE robustness we lack). Per spec the
+// unsupported capabilities are dropped and the rest resolves; it used to reject the whole configuration.
+step("widevine-drops-unsupported-capability", function () {
+  if (!haveWidevine) return Promise.resolve();
+  return nav.requestMediaKeySystemAccess("com.widevine.alpha", [{ initDataTypes: ["cenc"],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "HW_SECURE_CRYPTO" }, { contentType: 'audio/mp4; codecs="mp4a.40.2"', robustness: "SW_SECURE_CRYPTO" }],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.640028"', robustness: "" }, { contentType: 'video/mp4; codecs="av01.0.08M.10"', robustness: "" }] }])
+    .then(function (access) {
+      var c = access.getConfiguration();
+      check("wv-mixed-video", c.videoCapabilities.map(function (v) { return v.contentType; }).join("|"), 'video/mp4; codecs="avc1.640028"');
+      check("wv-mixed-audio", c.audioCapabilities.map(function (v) { return v.robustness; }).join("|"), "SW_SECURE_CRYPTO");
+    }, function (e) { __fails.push("mixed avc1/av01 configuration rejected: " + e); });
+});
+
 // The real round: access -> createMediaKeys -> createSession("temporary") -> generateRequest("cenc", pssh) -> message.
 step("widevine-license-request", function () {
   if (!haveWidevine) { __log.push("SKIP: no CDM"); return Promise.resolve(); }
