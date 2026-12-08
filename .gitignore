@@ -61,3 +61,4 @@ tests/offline/webcore/js/media/gpu/perf720.mp4
 tests/offline/webcore/js/media/gpu/perf1080.mp4
 shots/
 tests/offline/webcore/js/media/gpu/perf1080p60*.mp4
+tests/offline/webcore/js/media/gpu/perf720p60*.mp4

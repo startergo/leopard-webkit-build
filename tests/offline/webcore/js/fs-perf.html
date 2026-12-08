@@ -8,6 +8,7 @@ function q(k, d) { var m = new RegExp("[?&]" + k + "=([^&]*)").exec(location.sea
 var v = document.getElementById("v"), secs = +q("secs", "20"), fsmode = q("fs", "0") == "1";
 document.documentElement.style.height = document.body.style.height = "100%";
 if (q("w", "")) { v.style.width = q("w") + "px"; v.style.height = Math.round(q("w") * 9 / 16) + "px"; }
+var busy = +q("busy", "0"); if (busy) setInterval(function () { var t = Date.now(); while (Date.now() - t < busy); }, 50);
 v.src = "media/gpu/" + q("v", "perf1080p60.mp4");
 v.play();
 var fsState = "no";
