@@ -18,6 +18,7 @@ document.addEventListener("click", function () {
   try { f.call(v); fsState = "requested"; } catch (e) { fsState = "err:" + e; }
 });
 document.addEventListener("webkitfullscreenchange", function () { fsState = document.webkitFullscreenElement ? "on" : "off"; });
+var exitAt = +q("exitAt", "0"); if (exitAt) setTimeout(function () { (document.webkitExitFullscreen || document.webkitCancelFullScreen).call(document); }, exitAt * 1000);
 var per = [], last = 0;
 var iv = setInterval(function () { var p = v.getVideoPlaybackQuality(); per.push(p.totalVideoFrames - last); last = p.totalVideoFrames; }, 1000);
 setTimeout(function () {
