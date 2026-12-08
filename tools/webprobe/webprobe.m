@@ -52,6 +52,8 @@ int main(int argc, char **argv) {
     // WEBPROBE_SHOW=1: put the window on screen (visibilityState=visible, rAF and animations run).
     if (getenv("WEBPROBE_SHOW")) { [w setLevel:NSFloatingWindowLevel]; [w orderFrontRegardless]; }
     // WEBPROBE_SCREEN=1 (with WEBPROBE_SHOW): window covers the whole main screen, above the menu bar.
+    // WEBPROBE_ACTIVATE=1: become a regular, frontmost app (so a fullscreen window is not ordered behind other apps').
+    if (getenv("WEBPROBE_ACTIVATE")) { [NSApp setActivationPolicy:0 /* NSApplicationActivationPolicyRegular */]; [NSApp activateIgnoringOtherApps:YES]; [w makeKeyAndOrderFront:nil]; }
     if (getenv("WEBPROBE_SCREEN")) { NSRect f = [[NSScreen mainScreen] frame]; [w setFrame:f display:YES]; [wv setFrame:NSMakeRect(0,0,f.size.width,f.size.height)]; [w setLevel:NSMainMenuWindowLevel + 1]; }
     [[wv mainFrame] loadRequest:[NSURLRequest requestWithURL:url]];
     // WEBPROBE_CLICK="<seconds> <x> <y>": after that delay, deliver a real mouse click at window point (x, y from the
