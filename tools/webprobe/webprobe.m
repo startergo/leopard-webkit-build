@@ -51,7 +51,25 @@ int main(int argc, char **argv) {
     Probe *p = [[Probe alloc] init]; [wv setFrameLoadDelegate:p]; [wv setUIDelegate:p];
     // WEBPROBE_SHOW=1: put the window on screen (visibilityState=visible, rAF and animations run).
     if (getenv("WEBPROBE_SHOW")) { [w setLevel:NSFloatingWindowLevel]; [w orderFrontRegardless]; }
+    // WEBPROBE_SCREEN=1 (with WEBPROBE_SHOW): window covers the whole main screen, above the menu bar.
+    if (getenv("WEBPROBE_SCREEN")) { NSRect f = [[NSScreen mainScreen] frame]; [w setFrame:f display:YES]; [wv setFrame:NSMakeRect(0,0,f.size.width,f.size.height)]; [w setLevel:NSMainMenuWindowLevel + 1]; }
     [[wv mainFrame] loadRequest:[NSURLRequest requestWithURL:url]];
+    // WEBPROBE_CLICK="<seconds> <x> <y>": after that delay, deliver a real mouse click at window point (x, y from the
+    // top-left), so the page gets a user gesture (e.g. a click handler that calls webkitRequestFullscreen()).
+    const char *click = getenv("WEBPROBE_CLICK");
+    if (click) {
+      double delay = 0, cx = 0, cy = 0; sscanf(click, "%lf %lf %lf", &delay, &cx, &cy);
+      NSDate *at = [NSDate dateWithTimeIntervalSinceNow:delay];
+      while ([at timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+      [w makeKeyWindow];
+      NSPoint pt = NSMakePoint(cx, [wv frame].size.height - cy);
+      for (int i = 0; i < 2; i++) {
+        NSEvent *e = [NSEvent mouseEventWithType:i ? NSLeftMouseUp : NSLeftMouseDown location:pt modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
+          windowNumber:[w windowNumber] context:nil eventNumber:0 clickCount:1 pressure:i ? 0 : 1];
+        [w sendEvent:e];
+      }
+      fprintf(stderr, "webprobe: clicked at %.0f,%.0f\n", cx, cy);
+    }
     NSDate *end = [NSDate dateWithTimeIntervalSinceNow:timeout];
     while (!gDone && [end timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
     // WEBPROBE_NAV="<seconds> <url>": after the first load, wait, then navigate natively the way an
