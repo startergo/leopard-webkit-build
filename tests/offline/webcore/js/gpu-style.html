@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- Manual check (not in the gate): the colour-bar clip inside YouTube-like containers, ?s=<variant>, for screenshots. -->
+<html><body style="margin:0;background:#fff">
+<div id="box" style="width:960px;height:540px;background:#000"><video id="v" muted loop style="width:100%;height:100%"></video></div>
+<script>
+var s = (/[?&]s=([^&]*)/.exec(location.search) || [0, "plain"])[1], b = document.getElementById("box"), v = document.getElementById("v");
+if (s == "radius") { b.style.borderRadius = "12px"; b.style.overflow = "hidden"; }
+if (s == "translate") { b.style.transform = "translateZ(0)"; }
+if (s == "opacity") { b.style.opacity = "0.99"; }
+if (s == "objectfit") { v.style.objectFit = "contain"; }
+if (s == "absolute") { b.style.position = "relative"; v.style.position = "absolute"; v.style.left = "0"; v.style.top = "0"; v.style.width = "960px"; v.style.height = "540px"; }
+v.src = "media/gpu/" + ((/[?&]v=([^&]*)/.exec(location.search) || [0, "bars709.mp4"])[1]); v.play();
+setTimeout(function () { window.RESULT = "DONE " + s; }, 9000);
+</script></body></html>
