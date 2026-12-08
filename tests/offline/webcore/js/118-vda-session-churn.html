@@ -1,0 +1,40 @@
+<!doctype html><script src="_check.js"></script>
+<body><script>
+// VDA session churn: 30 hardware-decoder create/destroy cycles, the way adaptive streaming switches resolution.
+// PowerFox saw VDADecoderCreate fail with -12473 on the 9400M after many cycles until a fresh process. Each cycle
+// loads one of three High-profile clips of different sizes into a fresh <video>, plays until >= 4 frames are shown,
+// then removes the element (destroying the decoder). Pass: every cycle shows frames. Whether the LAST cycles still
+// used hardware decode is read from stderr: run with WEBPROBE_STDERR=1 and count
+// "[FFmpeg VDA] using hardware decode" (expect 30) vs "software decode" lines.
+var T = "118-vda-session-churn", clips = ["media/gpu/vda720.mp4", "media/gpu/bars-high.mp4", "media/gpu/perf1080.mp4"];
+var cycles = 30, done = 0, failed = 0, marks = [];
+setTimeout(function () { if (!window.RESULT) { check("timeout after cycles", done, String(cycles)); finish(T); } }, 19000);
+function q(el) { if (!el.getVideoPlaybackQuality) return 0; var p = el.getVideoPlaybackQuality(); return p.totalVideoFrames - p.droppedVideoFrames; }
+function cycle(i) {
+  if (i >= cycles) {
+    check("cycles completed", done, cycles);
+    check("cycles without frames", failed, 0);
+    window.MARKS = marks.join(" ");
+    finish(T);
+    return;
+  }
+  var v = document.createElement("video"), started = Date.now(), finished = false;
+  v.muted = true; v.src = clips[i % clips.length]; document.body.appendChild(v);
+  function end(ok) {
+    if (finished) return; finished = true;
+    if (!ok) { failed++; marks.push("c" + i + ":noframes"); }
+    done++;
+    v.pause(); v.removeAttribute("src"); v.load(); v.parentNode.removeChild(v);
+    setTimeout(function () { cycle(i + 1); }, 0);
+  }
+  v.addEventListener("error", function () { marks.push("c" + i + ":error" + (v.error && v.error.code)); end(false); });
+  v.addEventListener("loadedmetadata", function () { var p = v.play(); if (p && p.catch) p.catch(function () { end(false); }); });
+  (function poll() {
+    if (finished) return;
+    if (q(v) >= 4) { end(true); return; }
+    if (Date.now() - started > 3000) { end(false); return; }
+    setTimeout(poll, 30);
+  })();
+}
+cycle(0);
+</script>
