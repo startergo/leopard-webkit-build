@@ -15,8 +15,8 @@ cd /tmp/wkgate
 (python js/rangeserver.py 8657 > /dev/null 2>&1 & echo \$! > /tmp/rs8657.pid); sleep 1
 for mode in gpu direct; do
   if [ \$mode = direct ]; then E=$ALT; else E="X=1 ${TEST_ENV:-}"; fi
-  env \$E WEBPROBE_SHOW=1 DYLD_FRAMEWORK_PATH=/tmp/wkgate/$FW DYLD_LIBRARY_PATH=/tmp/wkgate/$FW perl -e 'alarm 30; exec @ARGV' ./webprobe "http://127.0.0.1:8657/js/gpu-perf.html?v=$CLIP&secs=6" window.RESULT 15 >/dev/null 2>&1 &
-  wp=\$!; sleep 4; screencapture -x -m /tmp/gcc-\$mode.png; wait \$wp
+  env \$E WEBPROBE_SHOW=1 DYLD_FRAMEWORK_PATH=/tmp/wkgate/$FW DYLD_LIBRARY_PATH=/tmp/wkgate/$FW perl -e 'alarm 30; exec @ARGV' ./webprobe "http://127.0.0.1:8657/js/gpu-perf.html?v=$CLIP&secs=9" window.RESULT 18 >/dev/null 2>&1 &
+  wp=\$!; sleep 7; screencapture -x -m /tmp/gcc-\$mode.png; wait \$wp
 done
 kill \$(cat /tmp/rs8657.pid)
 REMOTE
