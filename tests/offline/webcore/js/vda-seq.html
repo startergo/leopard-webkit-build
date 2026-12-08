@@ -1,0 +1,9 @@
+<!DOCTYPE html><html><body><script>
+// Manual (not in the gate): plays ?a= then ?b= (media/gpu) one after the other in ONE process.
+function q(k){var m=new RegExp("[?&]"+k+"=([^&]*)").exec(location.search);return m?m[1]:"";}
+var list=[q("a"),q("b")].filter(Boolean), out=[];
+function play(i){ if(i>=list.length){window.RESULT="DONE "+out.join(" ");return;}
+  var v=document.createElement("video"); v.muted=true; v.src="media/gpu/"+list[i]; document.body.appendChild(v); v.play();
+  setTimeout(function(){var p=v.getVideoPlaybackQuality(); out.push(list[i]+":"+p.totalVideoFrames); v.pause(); v.removeAttribute("src"); v.load(); v.remove(); setTimeout(function(){play(i+1)},300);},2500);}
+play(0);
+</script></body></html>
