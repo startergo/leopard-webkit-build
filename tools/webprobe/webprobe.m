@@ -72,6 +72,25 @@ int main(int argc, char **argv) {
       }
       fprintf(stderr, "webprobe: clicked at %.0f,%.0f\n", cx, cy);
     }
+    // WEBPROBE_MOVE="<seconds after the click> <count>": then post <count> mouse-moved events, 50 ms apart, through
+    // the application event queue (so local event monitors see them), e.g. to reveal a page's fullscreen controls.
+    const char *move = getenv("WEBPROBE_MOVE");
+    if (move) {
+      double delay = 0; int count = 0; sscanf(move, "%lf %d", &delay, &count);
+      NSDate *at = [NSDate dateWithTimeIntervalSinceNow:delay];
+      while ([at timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+      for (int i = 0; i < count; i++) {
+        NSWindow *kw = [NSApp keyWindow] ? [NSApp keyWindow] : w;
+        NSEvent *e = [NSEvent mouseEventWithType:NSMouseMoved location:NSMakePoint(300 + 10 * i, 300) modifierFlags:0 timestamp:[[NSProcessInfo processInfo] systemUptime]
+          windowNumber:[kw windowNumber] context:nil eventNumber:0 clickCount:0 pressure:0];
+        [NSApp postEvent:e atStart:NO];
+        NSDate *next = [NSDate dateWithTimeIntervalSinceNow:0.05];
+        NSEvent *ev;
+        while ((ev = [NSApp nextEventMatchingMask:NSAnyEventMask untilDate:next inMode:NSDefaultRunLoopMode dequeue:YES]))
+          [NSApp sendEvent:ev];
+      }
+      fprintf(stderr, "webprobe: posted %d mouse moves\n", count);
+    }
     NSDate *end = [NSDate dateWithTimeIntervalSinceNow:timeout];
     while (!gDone && [end timeIntervalSinceNow] > 0) [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
     // WEBPROBE_NAV="<seconds> <url>": after the first load, wait, then navigate natively the way an
