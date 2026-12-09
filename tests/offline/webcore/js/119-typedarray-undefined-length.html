@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta charset="utf-8"><title>119 typed array undefined length</title><script src="_check.js"></script></head>
+<body><script>
+// new TypedArray(buffer, byteOffset, undefined) must view the rest of the buffer (ES2015 22.2.4.5 step 9),
+// not zero elements. WebKit 610 returned an empty view, and hls.js (developer.apple.com) builds every
+// downloaded segment that way, so it fed 0-byte segments to its transmuxer and never played.
+var T = "119-typedarray-undefined-length", b = new ArrayBuffer(64);
+check("Uint8Array(b,undefined,undefined)", new Uint8Array(b, undefined, undefined).length, 64);
+check("Uint8Array(b,8,undefined)", new Uint8Array(b, 8, undefined).length, 56);
+check("Uint16Array(b,0,undefined)", new Uint16Array(b, 0, undefined).length, 32);
+check("Float64Array(b,8,undefined)", new Float64Array(b, 8, undefined).length, 7);
+check("Uint8Array(b,4,10)", new Uint8Array(b, 4, 10).length, 10);
+check("Uint8Array(b,4,0)", new Uint8Array(b, 4, 0).length, 0);
+check("DataView(b,0,undefined)", new DataView(b, 0, undefined).byteLength, 64);
+function hlsj(e, t, i) { return new Uint8Array(e, t, i); }   // hls.js j() shape, through a call (JIT tiers)
+var n = 0; for (var k = 0; k < 20000; ++k) n = hlsj(b).length;
+check("hls j() after warm-up", n, 64);
+finish(T);
+</script></body></html>
