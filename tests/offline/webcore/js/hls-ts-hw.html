@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<!-- Manual: native HLS in MPEG-TS (Annex B H.264, 1280x720 High) - should decode on the hardware (log: "Annex B stream"). -->
+<html><body style="margin:0;background:#000"><video id="v" muted style="width:1280px;height:720px" src="media/hls/ts720/index.m3u8"></video>
+<script>
+var v = document.getElementById("v"); v.play();
+setTimeout(function () { var q = v.getVideoPlaybackQuality(); window.RESULT = "DONE frames=" + q.totalVideoFrames + " dropped=" + q.droppedVideoFrames + " t=" + v.currentTime.toFixed(1) + " " + v.videoWidth + "x" + v.videoHeight; }, 9000);
+</script></body></html>
