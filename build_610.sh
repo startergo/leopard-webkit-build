@@ -1631,7 +1631,7 @@ EOF
 
     cat > "$S/revert advanced features to defaults.command" <<'EOF'
 #!/bin/bash
-for k in WebKitAcceleratedCompositingEnabled WebKitAccelerated2dCanvasEnabled WebKitAcceleratedDrawingEnabled WebKitCanvasUsesAcceleratedDrawing WebKitWebGLEnabled WebKitHiddenPageDOMTimerThrottlingEnabled WebKitHiddenPageCSSAnimationSuspensionEnabled LeopardAdBlockEnabled LeopardAdBlockAllowlist WebKitPrefersReducedMotion WebKitFrameOverrunThrottling; do
+for k in WebKitAcceleratedCompositingEnabled WebKitAccelerated2dCanvasEnabled WebKitAcceleratedDrawingEnabled WebKitCanvasUsesAcceleratedDrawing WebKitWebGLEnabled WebKitHiddenPageDOMTimerThrottlingEnabled WebKitHiddenPageCSSAnimationSuspensionEnabled LeopardAdBlockEnabled LeopardAdBlockAllowlist WebKitPrefersReducedMotion WebKitFrameOverrunThrottling WebKitWidevineAutoDownload; do
     defaults delete com.apple.Safari "$k" 2>/dev/null
 done
 echo "Advanced features reverted to defaults."
@@ -1639,7 +1639,8 @@ EOF
 
     cat > "$S/browser options.command" <<'EOF'
 #!/bin/bash
-# Toggles for the WebKit.app built-ins (ad blocker, reduced motion, frame-overrun throttling).
+# Toggles for the WebKit.app built-ins (ad blocker, reduced motion, frame-overrun throttling,
+# automatic Widevine download).
 # All default to ON when unset. Changes apply the next time WebKit.app is launched.
 D=com.apple.Safari
 state() { v=$(defaults read $D "$1" 2>/dev/null); case "$v" in 0) echo OFF;; *) echo ON;; esac; }
@@ -1650,6 +1651,7 @@ while true; do
   echo "  1) Built-in ad and tracker blocker ................... $(state LeopardAdBlockEnabled)"
   echo "  2) Prefer reduced motion (skip heavy site animations) . $(state WebKitPrefersReducedMotion)"
   echo "  3) Slow animations when frames run long .............. $(state WebKitFrameOverrunThrottling)"
+  echo "  4) Download Google's Widevine DRM module when needed .. $(state WebKitWidevineAutoDownload)"
   echo "  Ad blocker allowlist: $(defaults read $D LeopardAdBlockAllowlist 2>/dev/null | tr -d '()" ' | tr '\n' ' ')"
   echo "  a) add a site to the allowlist   c) clear the allowlist   q) quit"
   read -p "> " c
@@ -1657,6 +1659,7 @@ while true; do
     1) toggle LeopardAdBlockEnabled ;;
     2) toggle WebKitPrefersReducedMotion ;;
     3) toggle WebKitFrameOverrunThrottling ;;
+    4) toggle WebKitWidevineAutoDownload ;;
     a) read -p "site (e.g. example.com): " h; [ -n "$h" ] && defaults write $D LeopardAdBlockAllowlist -array-add "$h" ;;
     c) defaults delete $D LeopardAdBlockAllowlist 2>/dev/null ;;
     q|"") exit 0 ;;
@@ -1807,6 +1810,13 @@ defaults write com.apple.Safari <key> -bool NO. Changes apply on next launch.
 - Frame-overrun throttling, key WebKitFrameOverrunThrottling. When a page's
   animation frames keep the main thread busy too long, the animation rate is
   lowered so clicks, typing and page loads stay responsive.
+- Automatic Widevine download, key WebKitWidevineAutoDownload. DRM sites such as
+  Amazon Prime Video need Google's Widevine module, which cannot be included in
+  this disk image. The first time a site asks for it, WebKit downloads it from
+  Google (about 22 MB, checked against a known SHA-512) into
+  ~/Library/Application Support/WebKit/WidevineCdm/, as Firefox does. A copy
+  already downloaded by Firefox or PowerFox is used instead. Switch this off to
+  never download it (DRM sites then report that playback is not supported).
 "revert advanced features to defaults.command" also resets these.
 
 UNINSTALLATION
