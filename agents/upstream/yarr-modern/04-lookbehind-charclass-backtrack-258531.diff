@@ -1,0 +1,60 @@
+diff --git a/JSTests/stress/regexp-lookaround-captures.js b/JSTests/stress/regexp-lookaround-captures.js
+index 315d1a8ce22bf..5710d2445fca4 100644
+--- a/JSTests/stress/regexp-lookaround-captures.js
++++ b/JSTests/stress/regexp-lookaround-captures.js
+@@ -106,3 +106,10 @@ testRegExp(/(?<!(\D){3})f|f/, "abcdef", ["f", undefined]);
+ testRegExp(/((?<!\D{3}))f|f/, "abcdef", ["f", undefined]);
+ testRegExp(/(?<!(\w{3}))f(?=(\w{3}))|(?<=(\w+?))c(?=(\w{2}))|(?<=(\w{4}))c(?=(\w{3})$)/, "abcdef", ["c",undefined,undefined,"b","de",undefined,undefined]);
+ testRegExp(/abc|(efg).*\!|xyz/, "efg xyz", ["xyz", undefined]);
++
++// Test 21
++testRegExp(/abc(?=([iA-\u{103ff}]*)([A-\u{ffff}]+)([A-z]+))/u, "abcABCDEFGHIJK", ["abc", "ABCDEFGHI", "J", "K"]);
++testRegExp(/abc(?=([iA-\u{103ff}]*)([A-\u{ffff}]+)([A-z]+))/u, "abcABCDEFGHIJK\u{10308}\u{273b}X", ["abc", "ABCDEFGHIJK\u{10308}", "\u{273b}", "X"]);
++testRegExp(/(?<=([A-z]+)([A-\u{ffff}]+)([A-\u{103ff}]*))abc/u, "ABCDEFGHIJKabc", ["abc", "A", "B", "CDEFGHIJK"]);
++testRegExp(/(?<=([A-z]+)([A-\u{ffff}]+)([A-\u{103ff}]*))abc/u, "1\u{10420}X\u{273b}\u{10308}ABCDEFGHIJKabc", ["abc", "X", "\u{273b}", "\u{10308}ABCDEFGHIJK"]);
++testRegExp(/(?<=([A]+)([A-\u{103ff}]*))abc/u, "A\u{10420}X\u{273b}\u{10308}ABCDEFGHIJKabc", ["abc", "A", "BCDEFGHIJK"]);
+diff --git a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+index 79756020ae779..fa2d899db9825 100644
+--- a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
++++ b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+@@ -840,7 +840,6 @@ class Interpreter {
+ 
+         case QuantifierType::Greedy: {
+             unsigned position = input.getPos();
+-            backTrack->begin = position;
+             unsigned matchAmount = 0;
+             if (term.matchDirection() == Forward) {
+                 while ((matchAmount < term.atom.quantityMaxCount) && input.checkInput(1)) {
+@@ -895,27 +894,17 @@ class Interpreter {
+         case QuantifierType::Greedy:
+             if (backTrack->matchAmount) {
+                 if (isEitherUnicodeCompilation()) {
+-                    // Rematch one less match
++                    // Unmatch one codepoint
+                     if (term.matchDirection() == Forward) {
+-                        input.setPos(backTrack->begin);
+                         --backTrack->matchAmount;
+-                        for (unsigned matchAmount = 0; (matchAmount < backTrack->matchAmount) && input.checkInput(1); ++matchAmount) {
+-                            if (!checkCharacterClass(term, term.inputPosition + 1)) {
+-                                input.uncheckInput(1);
+-                                break;
+-                            }
+-                        }
++                        input.uncheckInput(1);
++                        input.tryReadBackward(term.inputPosition);
+                         return true;
+                     }
+                     // matchDirection Backwards
+-                    input.setPos(backTrack->begin);
+                     --backTrack->matchAmount;
+-                    for (unsigned matchAmount = 0; (matchAmount < backTrack->matchAmount) && input.tryUncheckInput(1); ++matchAmount) {
+-                        if (!checkCharacterClass(term, term.inputPosition)) {
+-                            input.checkInput(1);
+-                            break;
+-                        }
+-                    }
++                    input.readChecked(term.inputPosition);
++                    input.checkInput(1);
+                     return true;
+                 }
+                 --backTrack->matchAmount;

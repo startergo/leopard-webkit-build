@@ -1,0 +1,168 @@
+[SIZE=6][B]WebKit 610 + TLS 1.2 [BETA][/B][/SIZE]
+
+[QUOTE]
+[B]Status:[/B] Public beta. Most modern sites work, including over HTTPS/TLS 1.2. Expect crashes.
+[B]Updated 2026-12-09:[/B] new DMG (see Download). [B]Hardware H.264 video decoding[/B] on Macs with an NVIDIA GeForce 9400M-class GPU, GPU video rendering, [B]Amazon Prime Video[/B] (Widevine DRM), plain MP4/H.264 files, built-in HLS (.m3u8) playback, and fullscreen video.
+[B]Earlier (2026-12-03):[/B] TLS 1.2 installs with one script, no Pacifist needed; built-in ad/tracker blocker; smoother pages on older Macs; YouTube playback with seeking; plain WebM video/audio.
+[/QUOTE]
+
+[SIZE=5][B]What this is[/B][/SIZE]
+
+A modern WebKit engine ([B]610.1.15[/B], Safari 14-era) cross-compiled for [B]Mac OS X 10.6 Snow Leopard (Intel x86_64)[/B], plus a [B]TLS 1.2 backport[/B] for the system Security framework so HTTPS sites that modern servers require actually connect.
+
+Versus the Safari that shipped with 10.6, this brings years of engine progress: modern CSS (flexbox/grid), current JavaScript, WOFF2 web fonts, and — critically — [B]TLS 1.2 with AES-GCM[/B], which stock Snow Leopard cannot negotiate at all.
+
+[B]This is a hobbyist preservation/retrocomputing project, not a security product.[/B] The TLS work makes more sites reachable, but do not rely on it for banking, passwords, or anything sensitive.
+
+[SIZE=5][B]Highlights[/B][/SIZE]
+
+[LIST]
+[*][B]TLS 1.2 support[/B] (RSA, ECDHE, and AES-GCM cipher suites) — connects to modern HTTPS sites that stock 10.6 rejects outright
+[*][B]One-step system-wide TLS 1.2 installer[/B] in the DMG: verifies its checksums, keeps the stock files for rollback, and does nothing if it is already installed
+[*][B]Built-in ad and tracker blocker[/B] (EasyList + EasyPrivacy), with a per-site allowlist
+[*][B]Reduced motion[/B] and [B]frame-overrun throttling[/B]: heavy site animations are skipped or slowed so older Macs stay responsive
+[*]Modern CSS layout (flexbox, grid) and current JavaScript
+[*]WOFF2 web fonts
+[*]HTML5 media through a built-in FFmpeg backend (no GStreamer needed):
+[LIST]
+[*][B]YouTube[/B] (Media Source) including seeking forward and back. On Macs with hardware H.264 decoding, YouTube is steered to H.264 (up to 1080p60) instead of VP9.
+[*][B]Hardware H.264 decoding[/B] through Snow Leopard's VideoDecodeAcceleration on NVIDIA GeForce 9400M-class GPUs (e.g. Mac mini 2009, MacBook/MacBook Pro 2009–2010). 720p/1080p YouTube in a window drops from ~65% to ~10–35% CPU on a 2009 Mac mini. Other Macs decode in software as before.
+[*][B]GPU video rendering[/B]: colour conversion and scaling run on the GPU (OpenGL), no CPU copy
+[*][B]Amazon Prime Video[/B] and other Widevine sites (Widevine DRM, software decode); the Widevine module is downloaded from Google on first use
+[*][B]Built-in HLS[/B] (.m3u8 playlists, MPEG-TS and fMP4/CMAF segments, quality switching), e.g. Apple event streams
+[*]Plain [B]MP4/H.264[/B] and [B]WebM[/B] (VP8/VP9, Vorbis/Opus) video and audio files
+[*][B]Fullscreen video[/B]
+[/LIST]
+[*]Self-contained app bundle with its own [B]installer and uninstaller[/B] in the DMG
+[/LIST]
+
+[SIZE=5][B]Download[/B][/SIZE]
+
+[LIST]
+[*][B]DMG:[/B] [URL='https://pub-945eb6e566b34cdcaacde1352bf362f0.r2.dev/WebKit-610.1.15-SnowLeopard-x86_64.dmg']WebKit-610.1.15-SnowLeopard-x86_64.dmg[/URL]
+[*][B]SHA-256:[/B] a539b612f36817a701f567e913a4c9d165fffa8e9d08491464f1b33e6a7ba957  (verify with [ICODE]shasum -a 256 WebKit-610.1.15-SnowLeopard-x86_64.dmg[/ICODE])
+[*][B]Size:[/B] 72,293,009 bytes
+[*]TLS 1.2 source, build instructions and rollback: [URL='https://github.com/startergo/tls12-snow-leopard-merge']github.com/startergo/tls12-snow-leopard-merge[/URL] (release v1.0-tls12-snowleopard)
+[/LIST]
+
+[SIZE=5][B]Requirements[/B][/SIZE]
+
+[LIST]
+[*][B]OS:[/B] Mac OS X 10.6.8 Snow Leopard
+[*][B]Mac:[/B] 64-bit Intel (Core 2 Duo or later); the engine is x86_64 only
+[*][B]Safari 5.0.5[/B] in /Applications. [B]IMPORTANT:[/B] only Safari 5.0.5 (the last pure-WebKit1 Safari) can load this build — Safari 5.1.x uses WK2 and will NOT use it. Replace the stock 10.6 Safari 5.1.10 with Safari 5.0.5 first (Step 1 below).
+[*]WebGL (1.0), IndexedDB, Web Crypto, and accelerated compositing are enabled. WebGL 2 is not included in this build. Media features needing AVFoundation (10.7+) and WebGPU/Metal (10.11+) are off.
+[*][B]Hardware video decoding[/B] is used automatically when the GPU supports VideoDecodeAcceleration (NVIDIA GeForce 9400M-class); otherwise video is decoded in software.
+[/LIST]
+
+[SIZE=5][B]Install[/B][/SIZE]
+
+[B]STEP 1 — Put Safari 5.0.5 in /Applications[/B] [I](skip if About Safari already reads 5.0.5)[/I]
+Download Safari 5.0.5 for Snow Leopard:
+[URL unfurl="true"]http://appldnld.apple.com.edgesuite.net/content.info.apple.com/Safari5/041-0564.20110413.Fi9pb/Safari5.0.5SnowLeopard.dmg[/URL]
+(If that link is dead, the Internet Archive mirrors it: search "Apple Safari Mac OS X" on archive.org.)
+
+Apple's installer refuses to run on Snow Leopard (an OS-version check in the package). Extracting the package payload bypasses that. Quit Safari, then in Terminal:
+[CODE]hdiutil attach ~/Downloads/Safari5.0.5SnowLeopard.dmg
+pkgutil --expand "/Volumes/Safari 5.0.5 for Snow Leopard/Safari5.0.5SnowLeopard.pkg" /tmp/safari505
+ditto -x -z "/tmp/safari505/Safari5.0.5SnowLeopard.pkg/Payload" /tmp/safari505-out
+sudo ditto /tmp/safari505-out/Applications/Safari.app /Applications/Safari.app
+hdiutil detach "/Volumes/Safari 5.0.5 for Snow Leopard"
+rm -rf /tmp/safari505 /tmp/safari505-out[/CODE]
+[SPOILER="Prefer a GUI? Pacifist 3.0.10"]
+[URL unfurl="true"]http://www.charlessoft.com/cgi-bin/pacifist_download.cgi?vers=3.0.10&type=dmg[/URL]
+1. Install and open Pacifist.
+2. From within Pacifist, open Safari5.0.5SnowLeopard.dmg.
+3. Navigate to Applications, right/ctrl click Safari.app and choose 'Install to Default Location' [I](make sure Safari is not open)[/I].
+[ATTACH=full]2642177[/ATTACH]
+4. Enter your admin password when prompted; Safari is now 5.0.5.
+[/SPOILER]
+
+[B]STEP 2 — System-wide TLS 1.2[/B] [I](once per machine)[/I]
+Run [B]install TLS 1.2 (system-wide).command[/B] from the DMG. It checks the release checksums, replaces Security.framework and securityd with the TLS 1.2 build (the stock files are kept as Security.stock / securityd.stock), rebuilds the dyld cache and offers to reboot. If this release is already installed it says so and exits.
+
+[B]STEP 3 — Install WebKit[/B]
+1. Run [B]install.command[/B] (or drag WebKit.app to /Applications).
+2. Run [B]enable advanced features.command[/B] (WebGL, accelerated compositing, etc.).
+3. Launch [B]/Applications/WebKit.app[/B] — it starts Safari 5.0.5 with the new engine. The first launch pauses for about 10 seconds while the ad-blocker lists compile; later launches use the cached copy.
+
+[B]Widevine (Prime Video) is automatic:[/B] Google's Widevine module can't be included in the DMG. The first time a DRM site such as Prime Video asks for it, WebKit downloads it from Google (about 22 MB, checked against a known SHA-512) into [ICODE]~/Library/Application Support/WebKit/WidevineCdm/[/ICODE] — the same thing Firefox does. If Firefox or PowerFox has already downloaded a copy, that one is used and nothing is downloaded.
+
+[B]Options:[/B] the ad blocker, reduced motion, frame-overrun throttling and the automatic Widevine download are ON by default. [B]browser options.command[/B] toggles them and manages the ad-blocker allowlist (changes apply on next launch). [B]revert advanced features to defaults.command[/B] resets everything; [B]uninstall.command[/B] removes WebKit.app.
+To turn hardware video decoding off (for troubleshooting), quit WebKit and run:
+[CODE]defaults write com.apple.Safari WebKitVideoHardwareDecode -bool NO[/CODE]
+(delete the key with [ICODE]defaults delete com.apple.Safari WebKitVideoHardwareDecode[/ICODE] to turn it back on).
+
+[SIZE=5][B]What works[/B][/SIZE]
+
+[LIST]
+[*]HTTPS sites over TLS 1.2 (including AES-GCM-only servers)
+[*]Modern CSS / JavaScript / WOFF2 fonts
+[*]Many mainstream sites render and are usable, including GitHub
+[*]YouTube plays, including seeking within and beyond what has loaded; H.264 up to 1080p60 on the hardware decoder where available
+[*]Amazon Prime Video plays (Widevine, downloaded on first use)
+[*]Apple event streams, WWDC / tech-talk videos on developer.apple.com, and other HLS (.m3u8) video
+[*]WebGL is GPU-accelerated: the WebGL Aquarium runs at about 39 FPS with 500 fish (Mac Pro 5,1, Radeon HD 5770)
+[/LIST]
+
+[SIZE=5][B]Known limitations (please read before reporting)[/B][/SIZE]
+
+[LIST]
+[*][B]Not every HTTPS site connects.[/B] TLS 1.2 with common cipher suites works, but some servers may negotiate ciphers/curves this backport doesn't yet cover, and TLS 1.3-only servers will not connect. If a site won't connect, report the URL — that's useful data.
+[*][B]Netflix does not play[/B] (its Widevine requirements are not met). Other DRM systems (FairPlay, PlayReady) are not supported.
+[*][B]HEVC (H.265) and AV1 video are not supported[/B]; sites that offer H.264 as well fall back to it automatically.
+[*][B]Hardware decoding[/B] covers H.264 from 900 px wide up to 1920×1080; smaller video (e.g. 480p) and VP9 decode in software. Very heavy 1080p60 streams may drop to a steady 30 fps in fullscreen on a 9400M.
+[*][B]Single-process[/B] legacy WebKit — a bad page can take down the whole app.
+[*]Not for sensitive browsing; no security guarantees.
+[/LIST]
+
+[SIZE=5][B]How to report problems (IMPORTANT)[/B][/SIZE]
+
+A report is only actionable if I know [B]which page caused it[/B]. For every crash or rendering problem, include:
+
+[LIST=1]
+[*][B]The exact URL[/B] (full link, not "a news site").
+[*][B]What happened[/B]: crashed / text missing / images missing / hang / broken layout / won't connect (HTTPS) / video black or stuttering / other.
+[*][B]Reproducible?[/B] Every time, or just once?
+[*][B]Your setup:[/B] exact 10.6.x, Mac model, RAM, [B]GPU[/B] (matters for video).
+[*][B]The crash log[/B] (below), if it crashed.
+[/LIST]
+
+[B]How to get the crash log[/B]
+
+[LIST=1]
+[*]Open [B]Console[/B] ([ICODE]/Applications/Utilities/Console.app[/ICODE]).
+[*]Under [B]~/Library/Logs[/B], open [B]DiagnosticReports[/B].
+[*]Find the newest entry named like [ICODE]Safari_<date>_<computer>.crash[/ICODE] (WebKit.app runs inside Safari 5.0.5, so crashes are logged under Safari).
+[*]Copy the [B]entire[/B] report — the [B]Exception Type[/B], [B]Application Specific Information[/B], and the [B]Crashed Thread[/B] backtrace matter most.
+[/LIST]
+
+Or in Terminal:
+[CODE]ls -lt ~/Library/Logs/DiagnosticReports/ | head[/CODE]
+
+[B]Copy/paste report template. Wrap it in a spoiler as the example below to reduce spam.[/B]
+[SPOILER]
+URL: [URL]https://example.com/the-exact-page[/URL]
+Problem: App crashed on load (or: text missing / images missing / hang / HTTPS won't connect / video black)
+Reproducible: Yes — every time
+OS: Mac OS X 10.6.8
+Mac: MacBook Pro (mid-2010), 4 GB RAM, GeForce 320M
+Notes: Crashed ~2s into rendering
+
+--- crash log ---
+[CODE]
+[paste the full .crash report here]
+[/CODE]
+[/SPOILER]
+
+[B]What helps most[/B]
+[LIST]
+[*][B]One report per site.[/B] Three sites crashing = three blocks, not one merged log.
+[*]Render bug that doesn't crash? A [B]screenshot[/B] + URL is just as useful as a crash log.
+[*]If you can, say whether the same URL works in stock 10.6 Safari or a modern browser elsewhere — tells me if it's content-specific.
+[*]For HTTPS connection failures, the URL alone is enough — no crash log needed.
+[/LIST]
+
+[HR][/HR]
+
+[I]Thanks for testing — this gets better fast with real crash data. The URL + crash log combo is exactly what I need.[/I]

@@ -1,0 +1,147 @@
+// --- Direct OpenGL fullscreen surface: render thread ---------------------------------------
+
+// The layer-tree observer (installed by installLayerTreeObserverOnce) posts here from the
+// main thread; handleFullscreenTransitionOf is static so it can be called before the
+// namespace-scope static below is declared.
+void FFmpegCAGLPresentPipeline::handleFullscreenTransitionOf(FFmpegCAGLPresentPipeline* pipeline, double busySeconds)
+{
+    if (!pipeline)
+        return;
+    pipeline->handleFullscreenTransition(busySeconds);
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenWakeRenderThread()
+{
+    m_fullscreenWake.store(true, std::memory_order_release);
+    m_fullscreenWakeCondition.notifyAll();
+}
+
+bool FFmpegCAGLPresentPipeline::startFullscreenRenderThread()
+{
+    // Main thread. The context is created unlocked and never current on the main thread.
+    if (m_fullscreenThread)
+        return true;
+    m_fullscreenQuit.store(false);
+    m_fullscreenWake.store(false);
+    m_fullscreenPendingPresent.store(false);
+    m_fullscreenThread = Thread::create("ffmpeg-fullscreen-render", [this] { fullscreenRenderLoop(); }, ThreadType::Graphics);
+    if (!m_fullscreenThread) {
+        WTFLogAlways("[FFmpeg MSE] fullscreen GL: could not create the render thread");
+        return false;
+    }
+    return true;
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenRenderLoop()
+{
+    // Render thread. vsync: NSOpenGLCPSwapInterval = 1 on the context, so flushBuffer blocks
+    // until the next vertical retrace and paces us. One draw per wake (newest frame, same
+    // pacing as pullAndPresentToLayer: the renderer drops a frame that is late/early).
+    NSOpenGLContext* context = (__bridge NSOpenGLContext*)m_fullscreenGLContext;
+    FFmpegCAGLRenderer* renderer = (__bridge FFmpegCAGLRenderer*)m_fullscreenRenderer;
+    if (!context || !renderer) {
+        m_fullscreenQuit.store(true);
+        return;
+    }
+    FFmpegFullscreenBridge* bridge = (__bridge_retained FFmpegFullscreenBridge*)m_fullscreenBridge;
+    [bridge autorelease]; // lives for the whole loop; the block below retains it too
+    unsigned draws = 0;
+    double firstDrawAt = 0;
+    double lastLogAt = leopardNowSeconds();
+    while (true) {
+        bool quit;
+        bool wake;
+        unsigned width;
+        unsigned height;
+        {
+            Locker locker(m_fullscreenLock);
+            while (!m_fullscreenQuit.load(std::memory_order_acquire) && !m_fullscreenWake.load(std::memory_order_acquire))
+                m_fullscreenWakeCondition.waitFor(locker, 500_ms);
+            quit = m_fullscreenQuit.load(std::memory_order_acquire);
+            wake = m_fullscreenWake.exchange(false);
+            width = m_fullscreenWidth;
+            height = m_fullscreenHeight;
+        }
+        if (quit)
+            break;
+        if (!wake)
+            continue; // timeout: nothing to do, loop again (keeps the thread alive/idle)
+        if (!m_fullscreenActive.load() || m_fullscreenHidden.load())
+            continue;
+        m_fullscreenPendingPresent.store(false); // consumed: enqueueFrameForDraw() may wake us for the next frame again
+        [context makeCurrentContext];
+        CGLContextObj cgl = context.CGLContextObj;
+        CGLLockContext(cgl);
+        bool drew = [renderer drawFullscreenInCGLContext:cgl bounds:CGRectMake(0, 0, width, height)];
+        if (drew)
+            [context flushBuffer];
+        CGLUnlockContext(cgl);
+        [NSOpenGLContext clearCurrentContext];
+        if (!drew)
+            continue;
+        ++draws;
+        double now = leopardNowSeconds();
+        if (!firstDrawAt)
+            firstDrawAt = now;
+        if (!m_fullscreenPendingPresent.exchange(true))
+            dispatch_async(dispatch_get_main_queue(), ^{ fullscreenDidDraw(bridge); });
+        if (now - lastLogAt >= 5.0) {
+            WTFLogAlways("[FFmpeg MSE] fullscreen GL timing: %u draws in %.2fs (%.1f/s)", draws, now - firstDrawAt, draws / (now - firstDrawAt));
+            draws = 0;
+            firstDrawAt = 0;
+            lastLogAt = now;
+        }
+    }
+    [NSOpenGLContext clearCurrentContext];
+}
+
+void FFmpegCAGLPresentPipeline::stopFullscreenRenderThread()
+{
+    // Main thread. Joined here: when this returns the render thread no longer touches the
+    // context, the renderer or `this`.
+    if (!m_fullscreenThread)
+        return;
+    {
+        Locker locker(m_fullscreenLock);
+        m_fullscreenQuit.store(true, std::memory_order_release);
+        m_fullscreenWakeCondition.notifyAll();
+    }
+    m_fullscreenThread->waitForCompletion();
+    m_fullscreenThread = nullptr;
+    [NSOpenGLContext clearCurrentContext];
+}
+
+// Main thread, from the render thread once a frame reached the surface. Static: the block captured the bridge, not
+// the pipeline, so this may run after the pipeline is gone (then bridge->pipeline is null).
+static void fullscreenDidDraw(FFmpegFullscreenBridge* bridge)
+{
+    FFmpegCAGLPresentPipeline* pipeline = bridge->pipeline;
+    if (!pipeline)
+        return;
+    pipeline->fullscreenDidDraw();
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenDidDraw()
+{
+    // Main thread. The first frame is on screen: order the surface in (after the window
+    // already shows the page's fullscreen black, so there is no white flash).
+    if (!m_fullscreenActive.load() || !m_fullscreenThread)
+        return;
+    if (m_fullscreenHidden.load())
+        return;
+    if (!m_fullscreenVisible.load()) {
+        m_fullscreenVisible.store(true);
+        NSWindow* window = (__bridge NSWindow*)m_fullscreenWindow;
+        if (window)
+            [window orderFrontRegardless];
+        WTFLogAlways("[FFmpeg MSE] fullscreen GL: surface ordered in");
+    }
+    // Safety net: if WebKit's fullscreen window is gone (or going) and we somehow missed the exit note, leave now
+    // rather than leave a video surface on top of the desktop. Rate limited: the check walks [NSApp windows].
+    double now = leopardNowSeconds();
+    if (now - m_fullscreenLastWindowCheck < 0.5)
+        return;
+    m_fullscreenLastWindowCheck = now;
+    if (!ffmpegFullscreenParentWindow())
+        exitFullscreenDisplay();
+}

@@ -1,0 +1,72 @@
+<!doctype html><script src="_check.js"></script>
+<body><script>
+// Hardware H.264 decode (VideoDecodeAcceleration on 10.6, FFmpegVDADecoder inside FFmpegDemuxer). Plays a High-profile clip with
+// B-frames (media/gpu/perf720.mp4: 1280x720, level 3.1, has_b_frames=2, 30 s, 30 fps) through the plain <video> element and checks:
+// size; frames reach the layer (getVideoPlaybackQuality().totalVideoFrames - droppedVideoFrames grows in EVERY 1 s window while
+// playing); currentTime never goes backwards while playing (B-frame reordering / pts order); the clip plays through a seek (back to
+// 5 s, then forward again, pictures on both sides of the seek); no decode error; low drop ratio. Which decoder was used is taken
+// from the browser's stderr (WTFLogAlways "[FFmpeg VDA] using hardware decode (VideoDecodeAcceleration)"): run the gate with
+// WEBPROBE_STDERR=1 and grep /tmp/webprobe-stderr-117-vda-decode.html.log for it. Playback at 1.5x so both passes fit in the
+// harness's 20 s result timeout.
+var T = "117-vda-decode", pending = 0, marks = [], phase = "load";
+setTimeout(function () { if (!window.RESULT) { check("timeout in phase '" + phase + "'", "pending " + pending, "0"); finish(T); } }, 17000);
+function q(el) { if (!el.getVideoPlaybackQuality) return null; var p = el.getVideoPlaybackQuality(); return { shown: p.totalVideoFrames - p.droppedVideoFrames, dropped: p.droppedVideoFrames, total: p.totalVideoFrames }; }
+function done1() { if (--pending === 0) { window.MARKS = marks.join(" "); finish(T); } }
+function runPass(label, rate, seekTo, after) {
+  var v = document.createElement("video"), f0 = null, t0 = 0, windows = 0, frozen = 0, back = 0, lastT = -1, ended = false, maxDropRatio = 0;
+  phase = label;
+  v.muted = true; v.preload = "auto"; v.src = "media/gpu/perf720.mp4"; v.playbackRate = rate; document.body.appendChild(v);
+  v.addEventListener("error", function () { check(label + " error", "code " + (v.error && v.error.code), "no error"); done1(); });
+  v.addEventListener("loadedmetadata", function () {
+    check(label + " size", v.videoWidth + "x" + v.videoHeight, "1280x720");
+    check(label + " duration >= 29 s", v.duration >= 29, "true");
+    v.playbackRate = rate;
+    var p = v.play(); if (p && p.catch) p.catch(function (e) { check(label + " play()", e.name, "resolved"); done1(); });
+  });
+  // Every >= 1 s of media time: the presented count must have grown and currentTime must not have gone backwards.
+  v.addEventListener("timeupdate", function () {
+    var f = q(v); if (!f || ended) return;
+    if (lastT >= 0 && v.currentTime < lastT - 0.001) back++;
+    lastT = v.currentTime;
+    if (f0 === null) { if (v.currentTime < 0.5) return; f0 = f; t0 = v.currentTime; return; }
+    var dt = v.currentTime - t0; if (dt < 1.0) return;
+    var df = f.shown - f0.shown; windows++;
+    if (df < dt * 30 * 0.5) frozen++;
+    var ratio = f.total ? f.dropped / f.total : 0; if (ratio > maxDropRatio) maxDropRatio = ratio;
+    marks.push(label + ":w" + windows + "+" + df + "f/" + dt.toFixed(1) + "s");
+    f0 = f; t0 = v.currentTime;
+  });
+  v.addEventListener("seeked", function () {
+    var f = q(v), before = f ? f.shown : 0;
+    marks.push(label + ":seeked@" + v.currentTime.toFixed(1));
+    check(label + " seek landed", Math.abs(v.currentTime - seekTo) < 1.0, "true");
+    f0 = null; lastT = -1;
+    var p = v.play(); if (p && p.catch) p.catch(function (e) { check(label + " play() after seek", e.name, "resolved"); done1(); });
+    // after 3 s of media time past the seek the picture must have advanced again
+    var checkSeek = function () {
+      if (ended) return;
+      if (v.currentTime < seekTo + 3) { setTimeout(checkSeek, 100); return; }
+      var g = q(v); check(label + " frames after seek", g && g.shown - before >= 30 * 1.5, "true");
+      marks.push(label + ":afterSeek+" + (g ? g.shown - before : -1) + "f");
+      v.pause();
+      check(label + " windows with frozen picture", frozen, "0");
+      check(label + " currentTime went backwards", back, "0");
+      check(label + " frames presented total", g && g.shown >= 30 * 9, "true");
+      check(label + " dropped ratio < 25%", maxDropRatio < 0.25, "true");
+      marks.push(label + ":total=" + (g && g.total) + "/shown=" + (g && g.shown) + "/dropped=" + (g && g.dropped) + "/windows=" + windows);
+      v.parentNode.removeChild(v);
+      if (after) after();
+      done1();
+    };
+    setTimeout(checkSeek, 100);
+  });
+  v.addEventListener("ended", function () { ended = true; });
+  // play ~8 s, then seek back to 5 s (a real VDADecoderFlush + reorder-window reset in the decoder)
+  setTimeout(function () { if (!ended && !v.seeking && v.readyState >= 2) v.currentTime = seekTo; }, Math.round(8000 / rate));
+}
+try {
+  pending++;
+  runPass("vda", 1.5, 5, null);
+}
+catch (e) { check("setup", String(e), "no throw"); finish(T); }
+</script>

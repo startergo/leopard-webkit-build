@@ -52,3 +52,25 @@ Never run ./build_610.sh yourself. No ssh. Commit with explicit paths only. Do n
 ## Report
 Algorithms implemented per stage, 10.6 APIs used (with universe check), gate output, limits, MANUAL items.
 FINAL reply must start with `FINAL REPORT`.
+
+## Round 3 (supervisor, 2026-12-05) — two runtime bugs found on real 10.6 hardware
+
+Your worktree now has current main merged in (12bc0e2ad7). Gate on the Mac mini, not slmacpro (offline):
+`WK_TEST_HOST=macmini WK_WEB_CRYPTO=ON ../../../tests/offline/run-webcore-gate.sh . --suite js --only 103- [--no-build]`.
+Supervisor full gate on macmini: 45/48 (main: 44/48). Page 103 fails with exactly two real bugs:
+
+1. **ec-export-pkcs8 omits the public key — fails EVERY run.**
+   got  `MEECAQAwEwYHKoZIzj0CAQYIKoZIzj0DAQcEJzAlAgEBBCBgAWM6...` (ECPrivateKey with version + privateKey only)
+   want `MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgYAFj...` (ECPrivateKey also carries the [1] publicKey BIT STRING,
+   as WebKit/Chrome/Firefox emit). Fix platformExportPkcs8 (CryptoKeyECMac.cpp) to include `[1] publicKey` (and keep
+   parameters omitted, matching the expected bytes exactly). Import must still accept both forms.
+
+2. **rsa-oaep-roundtrip intermittently returns garbage — 1 of 4 runs.**
+   got `00000000000000000000000000000001000000000000000000000000000000010000000000000000` want `7369676e206d65`.
+   Intermittent = suspect uninitialised memory / wrong length / reuse of a buffer across calls in the OAEP decode
+   (portable code over raw RSA): check the RSA_private_decrypt(RSA_NO_PADDING) output length handling (leading-zero
+   left-pad to modulus size), the MGF1/label-hash buffers, and that the dlsym'd libcrypto calls use the right types on
+   x86_64. Reproduce by looping the OAEP step many times inside a temporary page or a host test before fixing.
+
+Done = page 103 PASS 5 runs in a row on macmini, no new FAILs vs the supervisor's 45/48 list (allowed: 85 timeout,
+101 native-hls). Commit by explicit path. Then FINAL REPORT.

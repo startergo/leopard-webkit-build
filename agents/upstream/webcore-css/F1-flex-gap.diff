@@ -1,0 +1,420 @@
+diff --git a/LayoutTests/ChangeLog b/LayoutTests/ChangeLog
+index 11f2ef9d15fb8..226f71499932d 100644
+--- a/LayoutTests/ChangeLog
++++ b/LayoutTests/ChangeLog
+@@ -1,3 +1,12 @@
++2020-09-21  Sergio Villar Senin  <svillar@igalia.com>
++
++        [css-flexbox] Implement row-gap and column-gap for flex layout
++        https://bugs.webkit.org/show_bug.cgi?id=206767
++
++        Reviewed by Manuel Rego Casasnovas.
++
++        * TestExpectations: Unskip all flex gap tests that are passing now.
++
+ 2020-10-01  Youenn Fablet  <youenn@apple.com>
+ 
+         MediaRecorder should support isTypeSupported
+diff --git a/LayoutTests/TestExpectations b/LayoutTests/TestExpectations
+index 04632b3646410..cfe77cf92e247 100644
+--- a/LayoutTests/TestExpectations
++++ b/LayoutTests/TestExpectations
+@@ -3876,44 +3876,6 @@ webkit.org/b/209080 imported/w3c/web-platform-tests/css/css-writing-modes/vertic
+ webkit.org/b/209080 imported/w3c/web-platform-tests/css/css-writing-modes/vertical-alignment-srl-040.xht [ ImageOnlyFailure ]
+ 
+ webkit.org/b/145176 imported/w3c/web-platform-tests/css/css-flexbox/flexbox_align-items-stretch-3.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/flexbox-gap-position-absolute.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-001-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-001-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-001-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-001-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-002-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-002-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-002-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-002-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-003-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-003-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-003-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-003-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-004-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-004-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-004-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-004-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-005-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-005-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-005-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-005-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-006-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-006-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-006-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-006-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-007-lr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-007-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-007-rl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-007-rtl.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-008-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-009-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-010-ltr.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-011.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-012.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-013.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-014.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-015.html [ ImageOnlyFailure ]
+-webkit.org/b/206767 imported/w3c/web-platform-tests/css/css-flexbox/gap-016.html [ ImageOnlyFailure ]
+ webkit.org/b/209649 imported/w3c/web-platform-tests/css/css-flexbox/padding-overflow-crash.html [ ImageOnlyFailure ]
+ webkit.org/b/210093 imported/w3c/web-platform-tests/css/css-flexbox/select-element-zero-height-001.html [ ImageOnlyFailure ]
+ webkit.org/b/210093 imported/w3c/web-platform-tests/css/css-flexbox/select-element-zero-height-002.html [ ImageOnlyFailure ]
+diff --git a/LayoutTests/imported/w3c/ChangeLog b/LayoutTests/imported/w3c/ChangeLog
+index f06d8daab7d3d..ad5eb08e48f07 100644
+--- a/LayoutTests/imported/w3c/ChangeLog
++++ b/LayoutTests/imported/w3c/ChangeLog
+@@ -1,3 +1,12 @@
++2020-09-21  Sergio Villar Senin  <svillar@igalia.com>
++
++        [css-flexbox] Implement row-gap and column-gap for flex layout
++        https://bugs.webkit.org/show_bug.cgi?id=206767
++
++        Reviewed by Manuel Rego Casasnovas.
++
++        * web-platform-tests/css/css-flexbox/gap-017-expected.txt: Replaced FAIL by PASS expectation.
++
+ 2020-10-01  Youenn Fablet  <youenn@apple.com>
+ 
+         MediaRecorder should support isTypeSupported
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/gap-017-expected.txt b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/gap-017-expected.txt
+index 6c806c92230a8..eb88db11c4772 100644
+--- a/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/gap-017-expected.txt
++++ b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/gap-017-expected.txt
+@@ -1,9 +1,4 @@
+ 
+ 
+-FAIL .button 1 assert_equals:
+-<button class="button" data-expected-height="100">
+-  <div class="item"></div>
+-  <div class="item"></div>
+-</button>
+-height expected 100 but got 80
++PASS .button 1
+ 
+diff --git a/Source/WebCore/ChangeLog b/Source/WebCore/ChangeLog
+index 2c110f3e4cd4b..9043187202698 100644
+--- a/Source/WebCore/ChangeLog
++++ b/Source/WebCore/ChangeLog
+@@ -1,3 +1,27 @@
++2020-09-21  Sergio Villar Senin  <svillar@igalia.com>
++
++        [css-flexbox] Implement row-gap and column-gap for flex layout
++        https://bugs.webkit.org/show_bug.cgi?id=206767
++
++        Reviewed by Manuel Rego Casasnovas.
++
++        Implement row/column-gap for flexboxes which allow authors to define gutters between flex items and also between flex lines.
++
++        Inspired by Blink's crrev.com/c/2162149 and crrev.com/c/2172758 by <dgrogan@chromium.org>
++
++        * rendering/FlexibleBoxAlgorithm.cpp:
++        (WebCore::FlexLayoutAlgorithm::FlexLayoutAlgorithm): Takes two new parameters with row/column gap lengths.
++        (WebCore::FlexLayoutAlgorithm::computeNextFlexLine): Add gaps to hypothetical and flex base sizes in between items.
++        * rendering/FlexibleBoxAlgorithm.h: Added two new attributes to store gaps.
++        * rendering/RenderFlexibleBox.cpp:
++        (WebCore::RenderFlexibleBox::computeIntrinsicLogicalWidths const): Add gaps to the intrinsic width.
++        (WebCore::RenderFlexibleBox::repositionLogicalHeightDependentFlexItems): Take gap between lines as argument.
++        (WebCore::RenderFlexibleBox::layoutFlexItems): Take gap between lines as argument.
++        (WebCore::RenderFlexibleBox::layoutAndPlaceChildren): Compute gaps to reduce the remaining free space.
++        (WebCore::RenderFlexibleBox::alignFlexLines): Add gap between lines to the line offset.
++        (WebCore::RenderFlexibleBox::computeGap const): Returns either the row-gap or the column-gap depending on the flex direction.
++        * rendering/RenderFlexibleBox.h:
++
+ 2020-10-01  Youenn Fablet  <youenn@apple.com>
+ 
+         [iOS] MediaRecorder incorrect screen orientation handling
+diff --git a/Source/WebCore/rendering/FlexibleBoxAlgorithm.cpp b/Source/WebCore/rendering/FlexibleBoxAlgorithm.cpp
+index 0137fd4b4c100..8446672c2867f 100644
+--- a/Source/WebCore/rendering/FlexibleBoxAlgorithm.cpp
++++ b/Source/WebCore/rendering/FlexibleBoxAlgorithm.cpp
+@@ -46,10 +46,12 @@ FlexItem::FlexItem(RenderBox& box, LayoutUnit flexBaseContentSize, LayoutUnit hy
+     ASSERT(!box.isOutOfFlowPositioned());
+ }
+ 
+-FlexLayoutAlgorithm::FlexLayoutAlgorithm(const RenderStyle& style, LayoutUnit lineBreakLength, const Vector<FlexItem>& allItems)
++FlexLayoutAlgorithm::FlexLayoutAlgorithm(const RenderStyle& style, LayoutUnit lineBreakLength, const Vector<FlexItem>& allItems, LayoutUnit gapBetweenItems, LayoutUnit gapBetweenLines)
+     : m_style(style)
+     , m_lineBreakLength(lineBreakLength)
+     , m_allItems(allItems)
++    , m_gapBetweenItems(gapBetweenItems)
++    , m_gapBetweenLines(gapBetweenLines)
+ {
+ }
+ 
+@@ -60,21 +62,26 @@ bool FlexLayoutAlgorithm::computeNextFlexLine(size_t& nextIndex, Vector<FlexItem
+     totalFlexGrow = totalFlexShrink = totalWeightedFlexShrink = 0;
+     sumHypotheticalMainSize = 0_lu;
+ 
+-    bool lineHasInFlowItem = false;
+-
+     for (; nextIndex < m_allItems.size(); ++nextIndex) {
+         const auto& flexItem = m_allItems[nextIndex];
+         ASSERT(!flexItem.box.isOutOfFlowPositioned());
+-        if (isMultiline() && sumHypotheticalMainSize + flexItem.hypotheticalMainAxisMarginBoxSize() > m_lineBreakLength && lineHasInFlowItem)
++        if (isMultiline() && sumHypotheticalMainSize + flexItem.hypotheticalMainAxisMarginBoxSize() > m_lineBreakLength && !lineItems.isEmpty())
+             break;
+         lineItems.append(flexItem);
+-        lineHasInFlowItem = true;
+-        sumFlexBaseSize += flexItem.flexBaseMarginBoxSize();
++        sumFlexBaseSize += flexItem.flexBaseMarginBoxSize() + m_gapBetweenItems;
+         totalFlexGrow += flexItem.box.style().flexGrow();
+         totalFlexShrink += flexItem.box.style().flexShrink();
+         totalWeightedFlexShrink += flexItem.box.style().flexShrink() * flexItem.flexBaseContentSize;
+-        sumHypotheticalMainSize += flexItem.hypotheticalMainAxisMarginBoxSize();
++        sumHypotheticalMainSize += flexItem.hypotheticalMainAxisMarginBoxSize() + m_gapBetweenItems;
++    }
++
++    if (!lineItems.isEmpty()) {
++        // We added a gap after every item but there shouldn't be one after the last item, so subtract it here. Note that
++        // sums might be negative here due to negative margins in flex items.
++        sumHypotheticalMainSize -= m_gapBetweenItems;
++        sumFlexBaseSize -= m_gapBetweenItems;
+     }
++
+     ASSERT(lineItems.size() > 0 || nextIndex == m_allItems.size());
+     return lineItems.size() > 0;
+ }
+diff --git a/Source/WebCore/rendering/FlexibleBoxAlgorithm.h b/Source/WebCore/rendering/FlexibleBoxAlgorithm.h
+index 9416919f8ab52..400afc9305d0c 100644
+--- a/Source/WebCore/rendering/FlexibleBoxAlgorithm.h
++++ b/Source/WebCore/rendering/FlexibleBoxAlgorithm.h
+@@ -71,7 +71,7 @@ class FlexLayoutAlgorithm {
+     WTF_MAKE_NONCOPYABLE(FlexLayoutAlgorithm);
+ 
+ public:
+-    FlexLayoutAlgorithm(const RenderStyle&, LayoutUnit lineBreakLength, const Vector<FlexItem>& allItems);
++    FlexLayoutAlgorithm(const RenderStyle&, LayoutUnit lineBreakLength, const Vector<FlexItem>& allItems, LayoutUnit gapBetweenItems, LayoutUnit gapBetweenLines);
+ 
+     // The hypothetical main size of an item is the flex base size clamped
+     // according to its min and max main size properties
+@@ -83,6 +83,9 @@ class FlexLayoutAlgorithm {
+     const RenderStyle& m_style;
+     LayoutUnit m_lineBreakLength;
+     const Vector<FlexItem>& m_allItems;
++
++    const LayoutUnit m_gapBetweenItems;
++    const LayoutUnit m_gapBetweenLines;
+ };
+ 
+ } // namespace WebCore
+diff --git a/Source/WebCore/rendering/RenderFlexibleBox.cpp b/Source/WebCore/rendering/RenderFlexibleBox.cpp
+index f2ceb0b8291a9..3bbbce22e024a 100644
+--- a/Source/WebCore/rendering/RenderFlexibleBox.cpp
++++ b/Source/WebCore/rendering/RenderFlexibleBox.cpp
+@@ -91,10 +91,12 @@ void RenderFlexibleBox::computeIntrinsicLogicalWidths(LayoutUnit& minLogicalWidt
+     // honoring it though until the flex shorthand stops setting it to 0. See
+     // https://bugs.webkit.org/show_bug.cgi?id=116117 and
+     // https://crbug.com/240765.
++    size_t numItemsWithNormalLayout = 0;
+     for (RenderBox* child = firstChildBox(); child; child = child->nextSiblingBox()) {
+         if (child->isOutOfFlowPositioned() || child->isExcludedFromNormalLayout())
+             continue;
+-        
++        ++numItemsWithNormalLayout;
++
+         LayoutUnit margin = marginIntrinsicLogicalWidthForChild(*child);
+         
+         LayoutUnit minPreferredLogicalWidth;
+@@ -117,7 +119,14 @@ void RenderFlexibleBox::computeIntrinsicLogicalWidths(LayoutUnit& minLogicalWidt
+             maxLogicalWidth = std::max(maxPreferredLogicalWidth, maxLogicalWidth);
+         }
+     }
+-    
++
++    if (!isColumnFlow() && numItemsWithNormalLayout > 1) {
++        LayoutUnit inlineGapSize = (numItemsWithNormalLayout - 1) * computeGap(GapType::BetweenItems);
++        maxLogicalWidth += inlineGapSize;
++        if (!isMultiline())
++            minLogicalWidth += inlineGapSize;
++    }
++
+     maxLogicalWidth = std::max(minLogicalWidth, maxLogicalWidth);
+     
+     // Due to negative margins, it is possible that we calculated a negative
+@@ -345,7 +354,7 @@ void RenderFlexibleBox::paintChildren(PaintInfo& paintInfo, const LayoutPoint& p
+     }
+ }
+ 
+-void RenderFlexibleBox::repositionLogicalHeightDependentFlexItems(Vector<LineContext>& lineContexts)
++void RenderFlexibleBox::repositionLogicalHeightDependentFlexItems(Vector<LineContext>& lineContexts, LayoutUnit gapBetweenLines)
+ {
+     LayoutUnit crossAxisStartEdge = lineContexts.isEmpty() ? 0_lu : lineContexts[0].crossAxisOffset;
+     // If we have a single line flexbox, the line height is all the available space. For flex-direction: row,
+@@ -353,8 +362,8 @@ void RenderFlexibleBox::repositionLogicalHeightDependentFlexItems(Vector<LineCon
+     if (!isMultiline() && !lineContexts.isEmpty())
+         lineContexts[0].crossAxisExtent = crossAxisContentExtent();
+ 
+-    alignFlexLines(lineContexts);
+-    
++    alignFlexLines(lineContexts, gapBetweenLines);
++
+     alignChildren(lineContexts);
+     
+     if (style().flexWrap() == FlexWrap::Reverse)
+@@ -900,11 +909,15 @@ void RenderFlexibleBox::layoutFlexItems(bool relayoutChildren)
+     m_hasDefiniteHeight = SizeDefiniteness::Unknown;
+     
+     const LayoutUnit lineBreakLength = mainAxisContentExtent(LayoutUnit::max());
+-    FlexLayoutAlgorithm flexAlgorithm(style(), lineBreakLength, allItems);
++    LayoutUnit gapBetweenItems = computeGap(GapType::BetweenItems);
++    LayoutUnit gapBetweenLines = computeGap(GapType::BetweenLines);
++    FlexLayoutAlgorithm flexAlgorithm(style(), lineBreakLength, allItems, gapBetweenItems, gapBetweenLines);
+     LayoutUnit crossAxisOffset = flowAwareBorderBefore() + flowAwarePaddingBefore();
+     Vector<FlexItem> lineItems;
+     size_t nextIndex = 0;
++    size_t numLines = 0;
+     while (flexAlgorithm.computeNextFlexLine(nextIndex, lineItems, sumFlexBaseSize, totalFlexGrow, totalFlexShrink, totalWeightedFlexShrink, sumHypotheticalMainSize)) {
++        ++numLines;
+         LayoutUnit containerMainInnerSize = mainAxisContentExtent(sumHypotheticalMainSize);
+         // availableFreeSpace is the initial amount of free space in this flexbox.
+         // remainingFreeSpace starts out at the same value but as we place and lay
+@@ -929,8 +942,10 @@ void RenderFlexibleBox::layoutFlexItems(bool relayoutChildren)
+             ASSERT(!flexItem.box.isOutOfFlowPositioned());
+             remainingFreeSpace -= flexItem.flexedMarginBoxSize();
+         }
++        remainingFreeSpace -= (lineItems.size() - 1) * gapBetweenItems;
++
+         // This will std::move lineItems into a newly-created LineContext.
+-        layoutAndPlaceChildren(crossAxisOffset, lineItems, remainingFreeSpace, relayoutChildren, lineContexts);
++        layoutAndPlaceChildren(crossAxisOffset, lineItems, remainingFreeSpace, relayoutChildren, lineContexts, gapBetweenItems);
+     }
+ 
+     if (hasLineIfEmpty()) {
+@@ -942,9 +957,12 @@ void RenderFlexibleBox::layoutFlexItems(bool relayoutChildren)
+         if (size().height() < minHeight)
+             setLogicalHeight(minHeight);
+     }
+-    
++
++    if (!isColumnFlow() && numLines > 1)
++        setLogicalHeight(logicalHeight() + computeGap(GapType::BetweenLines) * (numLines - 1));
++
+     updateLogicalHeight();
+-    repositionLogicalHeightDependentFlexItems(lineContexts);
++    repositionLogicalHeightDependentFlexItems(lineContexts, gapBetweenLines);
+ }
+ 
+ LayoutUnit RenderFlexibleBox::autoMarginOffsetInMainAxis(const Vector<FlexItem>& children, LayoutUnit& availableFreeSpace)
+@@ -1596,7 +1614,7 @@ bool RenderFlexibleBox::hasPercentHeightDescendants(const RenderBox& renderer) c
+     return false;
+ }
+ 
+-void RenderFlexibleBox::layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vector<FlexItem>& children, LayoutUnit availableFreeSpace, bool relayoutChildren, Vector<LineContext>& lineContexts)
++void RenderFlexibleBox::layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vector<FlexItem>& children, LayoutUnit availableFreeSpace, bool relayoutChildren, Vector<LineContext>& lineContexts, LayoutUnit gapBetweenItems)
+ {
+     ContentPosition position = style().resolvedJustifyContentPosition(contentAlignmentNormalBehavior());
+     ContentDistribution distribution = style().resolvedJustifyContentDistribution(contentAlignmentNormalBehavior());
+@@ -1680,7 +1698,7 @@ void RenderFlexibleBox::layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vect
+ 
+         if (i != children.size() - 1) {
+             // The last item does not get extra space added.
+-            mainAxisOffset += justifyContentSpaceBetweenChildren(availableFreeSpace, distribution, children.size());
++            mainAxisOffset += justifyContentSpaceBetweenChildren(availableFreeSpace, distribution, children.size()) + gapBetweenItems;
+         }
+ 
+         // FIXME: Deal with pagination.
+@@ -1758,24 +1776,25 @@ static LayoutUnit alignContentSpaceBetweenChildren(LayoutUnit availableFreeSpace
+     }
+     return 0_lu;
+ }
+-    
+-void RenderFlexibleBox::alignFlexLines(Vector<LineContext>& lineContexts)
++
++void RenderFlexibleBox::alignFlexLines(Vector<LineContext>& lineContexts, LayoutUnit gapBetweenLines)
+ {
+     if (lineContexts.isEmpty() || !isMultiline())
+         return;
+ 
+     ContentPosition position = style().resolvedAlignContentPosition(contentAlignmentNormalBehavior());
+     ContentDistribution distribution = style().resolvedAlignContentDistribution(contentAlignmentNormalBehavior());
+-    
+-    if (position == ContentPosition::FlexStart)
++
++    if (position == ContentPosition::FlexStart && !gapBetweenLines)
+         return;
+-    
+-    LayoutUnit availableCrossAxisSpace = crossAxisContentExtent();
+-    for (size_t i = 0; i < lineContexts.size(); ++i)
++
++    size_t numLines = lineContexts.size();
++    LayoutUnit availableCrossAxisSpace = crossAxisContentExtent() - (numLines - 1) * gapBetweenLines;
++    for (size_t i = 0; i < numLines; ++i)
+         availableCrossAxisSpace -= lineContexts[i].crossAxisExtent;
+-    
+-    LayoutUnit lineOffset = initialAlignContentOffset(availableCrossAxisSpace, position, distribution, lineContexts.size());
+-    for (unsigned lineNumber = 0; lineNumber < lineContexts.size(); ++lineNumber) {
++
++    LayoutUnit lineOffset = initialAlignContentOffset(availableCrossAxisSpace, position, distribution, numLines);
++    for (unsigned lineNumber = 0; lineNumber < numLines; ++lineNumber) {
+         LineContext& lineContext = lineContexts[lineNumber];
+         lineContext.crossAxisOffset += lineOffset;
+         for (size_t childNumber = 0; childNumber < lineContext.flexItems.size(); ++childNumber) {
+@@ -1784,9 +1803,9 @@ void RenderFlexibleBox::alignFlexLines(Vector<LineContext>& lineContexts)
+         }
+         
+         if (distribution == ContentDistribution::Stretch && availableCrossAxisSpace > 0)
+-            lineContexts[lineNumber].crossAxisExtent += availableCrossAxisSpace / static_cast<unsigned>(lineContexts.size());
+-        
+-        lineOffset += alignContentSpaceBetweenChildren(availableCrossAxisSpace, distribution, lineContexts.size());
++            lineContexts[lineNumber].crossAxisExtent += availableCrossAxisSpace / static_cast<unsigned>(numLines);
++
++        lineOffset += alignContentSpaceBetweenChildren(availableCrossAxisSpace, distribution, numLines) + gapBetweenLines;
+     }
+ }
+     
+@@ -1949,4 +1968,15 @@ bool RenderFlexibleBox::isLeftLayoutOverflowAllowed() const
+     return isHorizontalFlow();
+ }
+ 
++LayoutUnit RenderFlexibleBox::computeGap(RenderFlexibleBox::GapType gapType) const
++{
++    // row-gap is used for gaps between flex items in column flows or for gaps between lines in row flows.
++    bool usesRowGap = (gapType == GapType::BetweenItems) == isColumnFlow();
++    auto& gapLength = usesRowGap ? style().rowGap() : style().columnGap();
++    if (LIKELY(gapLength.isNormal()))
++        return { };
++
++    auto availableSize = usesRowGap ? availableLogicalHeightForPercentageComputation().valueOr(0_lu) : contentLogicalWidth();
++    return minimumValueForLength(gapLength.length(), availableSize);
++}
+ }
+diff --git a/Source/WebCore/rendering/RenderFlexibleBox.h b/Source/WebCore/rendering/RenderFlexibleBox.h
+index 3d07e02568f18..8f6dd274dc1b3 100644
+--- a/Source/WebCore/rendering/RenderFlexibleBox.h
++++ b/Source/WebCore/rendering/RenderFlexibleBox.h
+@@ -161,7 +161,7 @@ class RenderFlexibleBox : public RenderBlock {
+     void updateAutoMarginsInMainAxis(RenderBox& child, LayoutUnit autoMarginOffset);
+     bool hasAutoMarginsInCrossAxis(const RenderBox& child) const;
+     bool updateAutoMarginsInCrossAxis(RenderBox& child, LayoutUnit availableAlignmentSpace);
+-    void repositionLogicalHeightDependentFlexItems(Vector<LineContext>&);
++    void repositionLogicalHeightDependentFlexItems(Vector<LineContext>&, LayoutUnit gapBetweenLines);
+     LayoutUnit clientLogicalBottomAfterRepositioning();
+     
+     LayoutUnit availableAlignmentSpaceForChild(LayoutUnit lineCrossAxisExtent, const RenderBox& child);
+@@ -180,9 +180,9 @@ class RenderFlexibleBox : public RenderBlock {
+     void resetAutoMarginsAndLogicalTopInCrossAxis(RenderBox& child);
+     void setOverrideMainAxisContentSizeForChild(RenderBox& child, LayoutUnit childPreferredSize);
+     void prepareChildForPositionedLayout(RenderBox& child);
+-    void layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vector<FlexItem>&, LayoutUnit availableFreeSpace, bool relayoutChildren, Vector<LineContext>&);
++    void layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vector<FlexItem>&, LayoutUnit availableFreeSpace, bool relayoutChildren, Vector<LineContext>&, LayoutUnit gapBetweenItems);
+     void layoutColumnReverse(const Vector<FlexItem>&, LayoutUnit crossAxisOffset, LayoutUnit availableFreeSpace);
+-    void alignFlexLines(Vector<LineContext>&);
++    void alignFlexLines(Vector<LineContext>&, LayoutUnit gapBetweenLines);
+     void alignChildren(const Vector<LineContext>&);
+     void applyStretchAlignmentToChild(RenderBox& child, LayoutUnit lineCrossAxisExtent);
+     void flipForRightToLeftColumn(const Vector<LineContext>& lineContexts);
+@@ -193,6 +193,9 @@ class RenderFlexibleBox : public RenderBlock {
+ 
+     bool hasPercentHeightDescendants(const RenderBox&) const;
+ 
++    enum class GapType { BetweenLines, BetweenItems };
++    LayoutUnit computeGap(GapType) const;
++
+     // This is used to cache the preferred size for orthogonal flow children so we
+     // don't have to relayout to get it
+     HashMap<const RenderBox*, LayoutUnit> m_intrinsicSizeAlongMainAxis;

@@ -1,0 +1,289 @@
+#pragma mark - Direct fullscreen surface: transitions (main thread)
+
+// WebFullScreenController (WebKitLegacy) posts "LeopardVideoLayerTreeChanging" (userInfo seconds) around its element
+// fullscreen transitions: 5 at the START of enterFullScreen:/exitFullScreen:, 1.5 when the enter/exit animation FINISHED
+// (the fullscreen window is key and on screen). The observer is the existing block installed by
+// installLayerTreeObserverOnce(): it also feeds handleFullscreenTransition() for the pipeline registered with
+// noteFullscreenPipeline(). The direct surface switches in once the enter animation is done and out at the start of the
+// exit (before WebKit tears the window down), see handleFullscreenTransition().
+//
+// Blocks that reach the main thread asynchronously (the NSEvent monitor, the delayed re-show after mouse activity, the
+// "frame drawn" note from the render thread) capture the pipeline's FFmpegFullscreenBridge object, never `this` (a C++
+// pointer is not retained by a block). The destructor nulls bridge->pipeline before tearing anything down.
+
+// The fullscreen window of WebFullScreenController is a WebCoreFullScreenWindow (WebCoreFullScreenWindow.h): compared
+// by class name, WebCore does not link WebKit.
+static NSWindow* ffmpegFullscreenParentWindow()
+{
+    NSWindow* key = [NSApp keyWindow];
+    if (key && [NSStringFromClass([key class]) isEqualToString:@"WebCoreFullScreenWindow"])
+        return key;
+    for (NSWindow* window in [NSApp windows]) {
+        if ([NSStringFromClass([window class]) isEqualToString:@"WebCoreFullScreenWindow"] && [window isVisible])
+            return window;
+    }
+    return nil;
+}
+
+void FFmpegCAGLPresentPipeline::noteFullscreenPipeline(FFmpegCAGLPresentPipeline* pipeline)
+{
+    ASSERT(isMainThread());
+    s_fullscreenPipeline = pipeline;
+}
+
+void FFmpegCAGLPresentPipeline::noteFullscreenPath(bool direct, const char* reason)
+{
+    if (m_fullscreenPathLogged && m_fullscreenPathLoggedDirect == direct)
+        return;
+    m_fullscreenPathLogged = true;
+    m_fullscreenPathLoggedDirect = direct;
+    WTFLogAlways("[FFmpeg MSE] fullscreen video: %s path (%s)", direct ? "direct OpenGL surface" : "CAOpenGLLayer", reason);
+}
+
+bool FFmpegCAGLPresentPipeline::fullscreenDirectEnabled(const char** reason)
+{
+    // Decided on every call so the log names the setting that is in force right now (defaults may change between
+    // fullscreen sessions). Default on; env LEOPARD_DIRECT_FULLSCREEN=0 and the WebKitDirectFullscreenVideo user
+    // default are the escape hatches.
+    bool enabled = true;
+    const char* why = "default";
+    if (const char* env = getenv("LEOPARD_DIRECT_FULLSCREEN")) {
+        if (!strcmp(env, "0")) {
+            enabled = false;
+            why = "LEOPARD_DIRECT_FULLSCREEN=0";
+        }
+    }
+    if (enabled) {
+        Boolean hasKey = false;
+        Boolean pref = CFPreferencesGetAppBooleanValue(CFSTR("WebKitDirectFullscreenVideo"), kCFPreferencesCurrentApplication, &hasKey);
+        if (hasKey && !pref) {
+            enabled = false;
+            why = "WebKitDirectFullscreenVideo=NO";
+        }
+    }
+    if (reason)
+        *reason = why;
+    return enabled;
+}
+
+void FFmpegCAGLPresentPipeline::handleFullscreenTransition(double seconds)
+{
+    ASSERT(isMainThread());
+    const bool finished = seconds < 3; // 1.5 = animation finished, 5 = transition starting (WebFullScreenController.mm)
+    if (m_fullscreenActive.load()) {
+        // The surface owns the picture: the start of the exit (5) takes it away, before WebKit animates the window back.
+        // The finish of the exit animation (1.5) is a safety net in case the main thread was too busy to run the start
+        // note in time. An enter note cannot arrive while active (WebKit does not nest element fullscreen transitions).
+        if (!finished || !ffmpegFullscreenParentWindow() || leopardNowSeconds() - m_fullscreenExitedAt < 1.0)
+            exitFullscreenDisplay();
+        return;
+    }
+    if (!finished)
+        return; // enter starting: wait for the animation, drawing now would cover it
+    // Enter animation finished: switch to the direct surface, unless this is the finish of an EXIT animation
+    // (the fullscreen window is still on screen for a moment; m_fullscreenExitedAt tells the two apart).
+    if (leopardNowSeconds() - m_fullscreenExitedAt < 1.0)
+        return;
+    fullscreenFindAndEnter();
+}
+
+bool FFmpegCAGLPresentPipeline::createFullscreenSurface(void* parentWindow)
+{
+    ASSERT(isMainThread());
+    NSWindow* parent = (NSWindow*)parentWindow;
+    if (!parent)
+        return false;
+    if (!m_fullscreenWindow) {
+        NSOpenGLPixelFormatAttribute attributes[] = {
+            NSOpenGLPFADoubleBuffer, NSOpenGLPFAAccelerated, NSOpenGLPFAWindow,
+            NSOpenGLPFAColorSize, 24, NSOpenGLPFAAlphaSize, 8, NSOpenGLPFADepthSize, 0, 0
+        };
+        NSOpenGLPixelFormat* format = [[NSOpenGLPixelFormat alloc] initWithAttributes:attributes];
+        if (!format)
+            return false;
+        NSRect frame = parent.frame;
+        NSOpenGLContext* context = nil;
+        FFmpegFullscreenSurfaceWindow* window = [[FFmpegFullscreenSurfaceWindow alloc] initWithContentRect:frame
+                                                                                              pixelFormat:format
+                                                                                                outContext:&context];
+        [format release];
+        if (!window || !context) {
+            [window release];
+            [context release];
+            return false;
+        }
+        GLint swapInterval = 1; // vsync: flushBuffer waits for the display refresh
+        [context setValues:&swapInterval forParameter:NSOpenGLCPSwapInterval];
+        m_fullscreenWindow = (__bridge_retained void*)window;
+        m_fullscreenGLContext = (__bridge_retained void*)context; // +1 from initWithContentRect:pixelFormat:outContext:
+        // Own GL objects for the surface context (the layer's renderer keeps its own, keyed by CGL context).
+        FFmpegCAGLRenderer* renderer = [[FFmpegCAGLRenderer alloc] init];
+        if (!renderer) {
+            teardownFullscreenSurface();
+            return false;
+        }
+        m_fullscreenRenderer = (__bridge_retained void*)renderer;
+        [parent addChildWindow:window ordered:NSWindowAbove];
+    }
+    return true;
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenFindAndEnter()
+{
+    ASSERT(isMainThread());
+    if (m_fullscreenActive.load())
+        return;
+    const char* reason = nullptr;
+    if (!fullscreenDirectEnabled(&reason)) {
+        noteFullscreenPath(false, reason);
+        return;
+    }
+    NSWindow* parent = ffmpegFullscreenParentWindow();
+    if (!parent) {
+        noteFullscreenPath(false, "no fullscreen window");
+        return;
+    }
+    if (!m_renderer) {
+        noteFullscreenPath(false, "no frame decoded yet");
+        return;
+    }
+    if (!createFullscreenSurface(parent)) {
+        noteFullscreenPath(false, "surface creation failed");
+        return;
+    }
+    NSRect frame = parent.frame;
+    NSOpenGLContext* context = (NSOpenGLContext*)m_fullscreenGLContext;
+    NSWindow* window = (NSWindow*)m_fullscreenWindow;
+    [window setFrame:frame display:NO];
+    [context setView:[window contentView]];
+    [context update];
+    {
+        Locker locker(m_fullscreenLock);
+        m_fullscreenWidth = (unsigned)frame.size.width;
+        m_fullscreenHeight = (unsigned)frame.size.height;
+    }
+    m_fullscreenHidden.store(false);
+    m_fullscreenVisible.store(false);
+    m_fullscreenPendingPresent.store(false);
+    m_fullscreenActive.store(true); // from here enqueueFrameForDraw() feeds the render thread instead of the layer
+    s_fullscreenActivePipeline = this;
+    startFullscreenRenderThread();
+    installFullscreenMouseMonitor();
+    noteFullscreenPath(true, "element fullscreen");
+    WTFLogAlways("[FFmpeg MSE] fullscreen video: direct surface %ux%u", m_fullscreenWidth, m_fullscreenHeight);
+}
+
+void FFmpegCAGLPresentPipeline::exitFullscreenDisplay()
+{
+    ASSERT(isMainThread());
+    m_fullscreenExitedAt = leopardNowSeconds();
+    if (!m_fullscreenActive.exchange(false))
+        return;
+    if (s_fullscreenActivePipeline == this)
+        s_fullscreenActivePipeline = nullptr;
+    m_fullscreenHidden.store(false);
+    m_fullscreenVisible.store(false);
+    cancelFullscreenIdleReveal();
+    removeFullscreenMouseMonitor();
+    [(NSWindow*)m_fullscreenWindow orderOut:nil];
+    // The layer path resumes with the next displayed frame: enqueueFrameForDraw commits the layer again. The surface
+    // window, context and renderer stay for the next fullscreen session.
+    noteFullscreenPath(false, "left element fullscreen");
+}
+
+void FFmpegCAGLPresentPipeline::installFullscreenMouseMonitor()
+{
+    ASSERT(isMainThread());
+    if (m_fullscreenMouseMonitor || !m_fullscreenBridge)
+        return;
+    FFmpegFullscreenBridge* bridge = (__bridge FFmpegFullscreenBridge*)m_fullscreenBridge;
+    id monitor = [NSEvent addLocalMonitorForEventsMatchingMask:NSMouseMovedMask | NSLeftMouseDraggedMask | NSRightMouseDraggedMask | NSOtherMouseDraggedMask
+                                                        handler:^NSEvent* (NSEvent* event) {
+        if (bridge->pipeline)
+            bridge->pipeline->fullscreenMouseMoved();
+        return event; // never swallowed: the page's controls, WebKit and the fullscreen window see it too
+    }];
+    m_fullscreenMouseMonitor = (__bridge_retained void*)monitor;
+}
+
+void FFmpegCAGLPresentPipeline::removeFullscreenMouseMonitor()
+{
+    ASSERT(isMainThread());
+    if (!m_fullscreenMouseMonitor)
+        return;
+    id monitor = (__bridge_transfer id)m_fullscreenMouseMonitor;
+    m_fullscreenMouseMonitor = nullptr;
+    [NSEvent removeMonitor:monitor];
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenMouseMoved()
+{
+    ASSERT(isMainThread());
+    if (!m_fullscreenActive.load())
+        return;
+    // Mouse activity means the user is after the page's controls: the surface gets out of the way until 2.5 s after
+    // the last mouse event. Every event starts a new idle generation; a reveal block only fires if its generation is
+    // still the current one.
+    FFmpegFullscreenBridge* bridge = (__bridge FFmpegFullscreenBridge*)m_fullscreenBridge;
+    if (!bridge)
+        return;
+    bridge->idleGeneration++;
+    m_fullscreenHidden.store(true);
+    if (m_fullscreenVisible.exchange(false))
+        [(NSWindow*)m_fullscreenWindow orderOut:nil];
+    unsigned generation = bridge->idleGeneration;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        if (!bridge->pipeline || bridge->idleGeneration != generation)
+            return;
+        bridge->pipeline->fullscreenMouseIdleTimerFired();
+    });
+}
+
+void FFmpegCAGLPresentPipeline::cancelFullscreenIdleReveal()
+{
+    ASSERT(isMainThread());
+    FFmpegFullscreenBridge* bridge = (__bridge FFmpegFullscreenBridge*)m_fullscreenBridge;
+    if (bridge)
+        bridge->idleGeneration++; // pending reveal blocks see a stale generation and do nothing
+}
+
+void FFmpegCAGLPresentPipeline::fullscreenMouseIdleTimerFired()
+{
+    ASSERT(isMainThread());
+    if (!m_fullscreenActive.load() || !m_fullscreenHidden.load())
+        return;
+    m_fullscreenHidden.store(false);
+    // Shown again by fullscreenDidDraw() once the render thread has drawn the current frame (no stale picture).
+    fullscreenWakeRenderThread();
+}
+
+// Releases the surface's window, context and renderer on the main thread. Called with the objects already taken out of
+// the pipeline (teardownFullscreenSurface() / the destructor), so the block never dereferences the pipeline.
+static void releaseFullscreenSurfaceObjects(NSWindow* window, NSOpenGLContext* context, FFmpegCAGLRenderer* renderer)
+{
+    if (window) {
+        [window orderOut:nil];
+        [[window parentWindow] removeChildWindow:window];
+        if (context)
+            [context clearDrawable];
+    }
+    [renderer release];
+    [context release];
+    [window release];
+}
+
+void FFmpegCAGLPresentPipeline::teardownFullscreenSurface()
+{
+    // Main thread. The render thread must already be stopped (the renderer and context go away here).
+    ASSERT(isMainThread());
+    ASSERT(!m_fullscreenThread);
+    removeFullscreenMouseMonitor();
+    cancelFullscreenIdleReveal();
+    NSWindow* window = (__bridge_transfer NSWindow*)m_fullscreenWindow;
+    m_fullscreenWindow = nullptr;
+    NSOpenGLContext* context = (__bridge_transfer NSOpenGLContext*)m_fullscreenGLContext;
+    m_fullscreenGLContext = nullptr;
+    FFmpegCAGLRenderer* renderer = (__bridge_transfer FFmpegCAGLRenderer*)m_fullscreenRenderer;
+    m_fullscreenRenderer = nullptr;
+    releaseFullscreenSurfaceObjects(window, context, renderer);
+}

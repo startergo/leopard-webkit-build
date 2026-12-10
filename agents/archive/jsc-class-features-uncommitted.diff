@@ -1,0 +1,170 @@
+diff --git a/Source/JavaScriptCore/bytecompiler/NodesCodegen.cpp b/Source/JavaScriptCore/bytecompiler/NodesCodegen.cpp
+index 47402a46c7..fbbe99dd05 100644
+--- a/Source/JavaScriptCore/bytecompiler/NodesCodegen.cpp
++++ b/Source/JavaScriptCore/bytecompiler/NodesCodegen.cpp
+@@ -776,12 +776,17 @@ RegisterID* PropertyListNode::emitBytecode(BytecodeGenerator& generator, Registe
+ 
+             if (node->isPrivateName()) {
+                 // A private method or accessor (`#m() {}`, `get #g() {}`, `set #s(v) {}`, and the
+-                // static variants). The function object is installed on the prototype (or on the
+-                // constructor for static ones) under the class's unique private Symbol for `#x`.
+-                // A private instance field never reaches here: it is evaluated inside the instance
+-                // field initializer function (DefineFieldNode), after super() returns.
++                // static variants). Per spec (InitializeInstanceElements), each instance receives its
++                // own copies of the non-static private methods/accessors, added when the instance is
++                // initialized (after super() returns); the static ones are installed on the constructor
++                // now, under the class's unique private Symbol for `#x`.
+                 ASSERT(node->needsSuperBinding());
+-                emitPutPrivateMethodOrAccessor(generator, dst, *p, *node);
++                if (node->isInstanceClassProperty()) {
++                    ASSERT(instanceFieldLocations);
++                    instanceFieldLocations->append(p->position());
++                    continue;
++                }
++                emitPutPrivateMethodOrAccessor(generator, dstOrConstructor, *p, *node);
+                 continue;
+             }
+ 
+@@ -5004,7 +5009,9 @@ RegisterID* ClassExprNode::emitBytecode(BytecodeGenerator& generator, RegisterID
+     if (m_classElements) {
+         Vector<JSTextPosition> instanceFieldLocations;
+         generator.emitDefineClassElements(m_classElements, constructor.get(), prototype.get(), instanceFieldLocations);
+-        if (!instanceFieldLocations.isEmpty()) {
++        // Private instance methods/accessors are also installed by the initializer function, so it is
++        // needed even when no field location was collected (hasInstanceFields() covers both cases).
++        if (!instanceFieldLocations.isEmpty() || needsClassFieldInitializer == NeedsClassFieldInitializer::Yes) {
+             RefPtr<RegisterID> instanceFieldInitializer = generator.emitNewInstanceFieldInitializerFunction(generator.newTemporary(), WTFMove(instanceFieldLocations), m_classHeritage);
+ 
+             // FIXME: Skip this if the initializer function isn't going to need a home object (no eval or super properties)
+diff --git a/Source/JavaScriptCore/parser/Parser.cpp b/Source/JavaScriptCore/parser/Parser.cpp
+index ec19efd9fe..7c978e3457 100644
+--- a/Source/JavaScriptCore/parser/Parser.cpp
++++ b/Source/JavaScriptCore/parser/Parser.cpp
+@@ -3133,7 +3133,38 @@ template <typename LexerType>
+ template <class TreeBuilder> TreeSourceElements Parser<LexerType>::parseInstanceFieldInitializerSourceElements(TreeBuilder& context, const Vector<JSTextPosition>& instanceFieldLocations)
+ {
+     TreeSourceElements sourceElements = context.createSourceElements();
+-    currentScope()->setIsClassScope();
++    const CommonIdentifiers& propertyNames = *m_vm.propertyNames;
++    Scope* classScope = currentScope().operator->();
++    classScope->setIsClassScope();
++
++    // Private names used by the elements re-parsed below (and by the method bodies nested in them)
++    // are declared in the first, complete parse into the real class scope, which does not exist here.
++    // This function's scope stands in for that class scope, so declare every private name found at
++    // the recorded locations first; duplicate detection has already happened in the first parse.
++    auto declarePrivateNameAt = [&] {
++        const Identifier* name = m_token.m_data.ident;
++        ASSERT(name);
++        if (m_token.m_type == IDENT && (name == &propertyNames.get || name == &propertyNames.set)) {
++            next();
++            if (!match(PRIVATENAME))
++                return;
++            name = m_token.m_data.ident;
++            ASSERT(name);
++        }
++        // Declared as a plain private name: a getter / setter pair is re-declared, with the
++        // duplicate checks, by parseGetterSetter after the name has been removed again below.
++        DeclarationResultMask result = classScope->declarePrivateName(name, false, false);
++        ASSERT_UNUSED(result, result == DeclarationResult::Valid || result == DeclarationResult::InvalidDuplicateDeclaration);
++    };
++    Vector<const Identifier*> prePassDeclaredNames;
++    for (auto location : instanceFieldLocations) {
++        LexerState lexerState { location.offset, static_cast<unsigned>(location.lineStartOffset), static_cast<unsigned>(location.line), static_cast<unsigned>(location.line), false };
++        restoreLexerState(lexerState);
++        if (match(PRIVATENAME) || ((m_token.m_type == IDENT) && (m_token.m_data.ident == &propertyNames.get || m_token.m_data.ident == &propertyNames.set))) {
++            declarePrivateNameAt();
++            prePassDeclaredNames.append(m_token.m_data.ident);
++        }
++    }
+ 
+     unsigned numComputedFields = 0;
+     for (auto location : instanceFieldLocations) {
+@@ -3147,8 +3178,51 @@ template <class TreeBuilder> TreeSourceElements Parser<LexerType>::parseInstance
+         TreeExpression computedPropertyName = 0;
+         DefineFieldNode::Type type = DefineFieldNode::Type::Name;
+         switch (m_token.m_type) {
++        case IDENT: {
++            // A private accessor (`get #g() {}` / `set #s(v) {}`) starts with the get / set keyword,
++            // not with the '#'. It is installed on the new instance by the initializer.
++            if ((m_token.m_data.ident == &propertyNames.get || m_token.m_data.ident == &propertyNames.set) && !m_lexer->hasLineTerminatorBeforeToken()) {
++                SavePoint savePoint = createSavePoint(context);
++                bool isGetter = m_token.m_data.ident == &propertyNames.get;
++                next();
++                if (match(PRIVATENAME)) {
++                    const Identifier* name = m_token.m_data.ident;
++                    ASSERT(name);
++                    classScope->undeclarePrivateName(*name);
++                    PropertyNode::Type accessorType = static_cast<PropertyNode::Type>(PropertyNode::PrivateName | (isGetter ? PropertyNode::Getter : PropertyNode::Setter));
++                    TreeProperty accessor = parseGetterSetter(context, true, accessorType, location.offset, ConstructorKind::None, ClassElementTag::Instance);
++                    failIfFalse(accessor, "Cannot parse this method");
++                    context.appendStatement(sourceElements, context.createExprStatement(fieldLocation, context.createPropertyList(fieldLocation, accessor), location, location.offset));
++                    break;
++                }
++                restoreSavePoint(context, savePoint);
++            }
++            ident = m_token.m_data.ident;
++            ASSERT(ident);
++            next();
++            break;
++        }
++        case PRIVATENAME: {
++            // A private field (`#x = 1`, `#x;`) or a private method (`#m() {}`). Methods are installed
++            // on the new instance by the initializer; the source order of the elements is kept by the
++            // order of the recorded locations.
++            ident = m_token.m_data.ident;
++            ASSERT(ident);
++            next();
++            if (match(OPENPAREN)) {
++                ParserFunctionInfo<TreeBuilder> methodInfo;
++                int methodStart = tokenStart();
++                failIfFalse((parseFunctionInfo(context, FunctionNameRequirements::Unnamed, SourceParseMode::MethodMode, false, ConstructorKind::None, SuperBinding::Needed, methodStart, methodInfo, FunctionDefinitionType::Method)), "Cannot parse this method");
++                TreeExpression method = context.createMethodDefinition(fieldLocation, methodInfo);
++                TreeProperty privateMethod = context.createProperty(ident, method, PropertyNode::PrivateName, PropertyNode::Unknown, true, SuperBinding::Needed, InferName::Allowed, ClassElementTag::Instance);
++                context.appendStatement(sourceElements, context.createExprStatement(fieldLocation, context.createPropertyList(fieldLocation, privateMethod), location, location.offset));
++                break;
++            }
++            // A generator or async private field was already rejected in the first parse.
++            type = DefineFieldNode::Type::PrivateName;
++            break;
++        }
+         case STRING:
+-        case IDENT:
+         namedKeyword:
+             ident = m_token.m_data.ident;
+             ASSERT(ident);
+@@ -3190,6 +3264,14 @@ template <class TreeBuilder> TreeSourceElements Parser<LexerType>::parseInstance
+         context.appendStatement(sourceElements, defineField);
+     }
+ 
++    // The stand-in declarations made above must not leak into this function's own lexical
++    // environment: the initializer function's scope is nested in the class' lexical scope, where
++    // the private names are really bound at run time, and a local entry would shadow them with a
++    // fresh (forever uninitialized) slot. Without a local entry the byte compiler resolves the
++    // names dynamically through the scope chain, which finds the class' binding.
++    for (auto* name : prePassDeclaredNames)
++        classScope->undeclarePrivateName(*name);
++
+     ASSERT(!hasError());
+     // Trick parseInner() into believing we've parsed the entire SourceCode, in order to prevent it from producing an error.
+     m_token.m_type = EOFTOK;
+diff --git a/Source/JavaScriptCore/parser/Parser.h b/Source/JavaScriptCore/parser/Parser.h
+index ea2742376e..3be538346b 100644
+--- a/Source/JavaScriptCore/parser/Parser.h
++++ b/Source/JavaScriptCore/parser/Parser.h
+@@ -436,6 +436,15 @@ public:
+         return iterator != m_lexicalVariables.end() && iterator->value.isPrivateName();
+     }
+ 
++    // Removes a private name from this scope so that it can be declared again. Used when private
++    // accessor pairs are re-parsed: the name is first declared as a plain private name by a pre-pass
++    // over the recorded element positions, and the real getter / setter declaration happens later,
++    // with the duplicate checks that come with it.
++    void undeclarePrivateName(const Identifier& ident)
++    {
++        m_lexicalVariables.remove(ident.impl());
++    }
++
+     DeclarationResultMask declareFunction(const Identifier* ident, bool declareAsVar, bool isSloppyModeHoistingCandidate)
+     {
+         ASSERT(m_allowsVarDeclarations || m_allowsLexicalDeclarations);

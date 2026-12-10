@@ -1,0 +1,424 @@
+diff --git a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+index 749188ff67..cbbab870aa 100644
+--- a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
++++ b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+@@ -105,7 +105,7 @@ public:
+     {
+         ParenthesesDisjunctionContext(unsigned* output, ByteTerm& term)
+         {
+-            unsigned firstSubpatternId = term.atom.subpatternId;
++            unsigned firstSubpatternId = term.atom.ids.subpatternId;
+             unsigned numNestedSubpatterns = term.atom.parenthesesDisjunction->m_numSubpatterns;
+ 
+             for (unsigned i = 0; i < (numNestedSubpatterns << 1); ++i) {
+@@ -760,8 +760,8 @@ public:
+         ASSERT(term.type == ByteTerm::TypeBackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
+-        unsigned matchBegin = output[(term.atom.subpatternId << 1)];
+-        unsigned matchEnd = output[(term.atom.subpatternId << 1) + 1];
++        unsigned matchBegin = output[(term.atom.ids.subpatternId << 1)];
++        unsigned matchEnd = output[(term.atom.ids.subpatternId << 1) + 1];
+ 
+         // If the end position of the referenced match hasn't set yet then the backreference in the same parentheses where it references to that.
+         // In this case the result of match is empty string like when it references to a parentheses with zero-width match.
+@@ -812,8 +812,8 @@ public:
+         ASSERT(term.type == ByteTerm::TypeBackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
+-        unsigned matchBegin = output[(term.atom.subpatternId << 1)];
+-        unsigned matchEnd = output[(term.atom.subpatternId << 1) + 1];
++        unsigned matchBegin = output[(term.atom.ids.subpatternId << 1)];
++        unsigned matchEnd = output[(term.atom.ids.subpatternId << 1) + 1];
+ 
+         if (matchBegin == offsetNoMatch)
+             return false;
+@@ -1128,8 +1128,8 @@ public:
+         ASSERT(term.type == ByteTerm::TypeBackwardBackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
+-        unsigned matchBegin = output[(term.atom.subpatternId << 1)];
+-        unsigned matchEnd = output[(term.atom.subpatternId << 1) + 1];
++        unsigned matchBegin = output[(term.atom.ids.subpatternId << 1)];
++        unsigned matchEnd = output[(term.atom.ids.subpatternId << 1) + 1];
+ 
+         // Record the state before any early return: the body of a lookbehind is matched right to left, so a
+         // capture referenced here may be undefined now but set by a term matched later (to the left of us),
+@@ -1186,8 +1186,8 @@ public:
+         ASSERT(term.type == ByteTerm::TypeBackwardBackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
+-        unsigned matchBegin = output[(term.atom.subpatternId << 1)];
+-        unsigned matchEnd = output[(term.atom.subpatternId << 1) + 1];
++        unsigned matchBegin = output[(term.atom.ids.subpatternId << 1)];
++        unsigned matchEnd = output[(term.atom.ids.subpatternId << 1) + 1];
+ 
+         // The capture is matched right to left in a lookbehind, so it may have been undefined when this term
+         // matched (nothing consumed, see matchBackwardBackReference) and only defined by a term to the left
+@@ -1239,7 +1239,7 @@ public:
+     void recordParenthesesMatch(ByteTerm& term, ParenthesesDisjunctionContext* context)
+     {
+         if (term.capture()) {
+-            unsigned subpatternId = term.atom.subpatternId;
++            unsigned subpatternId = term.atom.ids.subpatternId;
+             unsigned matchBegin = context->getDisjunctionContext(term)->matchBegin - term.inputPosition;
+             unsigned matchEnd = context->getDisjunctionContext(term)->matchEnd - term.inputPosition;
+             if (term.type == ByteTerm::TypeBackwardParenthesesSubpattern) {
+@@ -1254,7 +1254,7 @@ public:
+     }
+     void resetMatches(ByteTerm& term, ParenthesesDisjunctionContext* context)
+     {
+-        unsigned firstSubpatternId = term.atom.subpatternId;
++        unsigned firstSubpatternId = term.atom.ids.subpatternId;
+         unsigned count = term.atom.parenthesesDisjunction->m_numSubpatterns;
+         context->restoreOutput(output, firstSubpatternId, count);
+     }
+@@ -1301,7 +1301,7 @@ public:
+         }
+ 
+         if (term.capture()) {
+-            unsigned subpatternId = term.atom.subpatternId;
++            unsigned subpatternId = term.atom.ids.subpatternId;
+             if (term.type == ByteTerm::TypeBackwardParenthesesSubpatternOnceBegin) {
+                 // Matched backwards: the capture ends at the current position.
+                 output[(subpatternId << 1) + 1] = input.getPos() - term.inputPosition;
+@@ -1319,7 +1319,7 @@ public:
+ 
+ 
+         if (term.capture()) {
+-            unsigned subpatternId = term.atom.subpatternId;
++            unsigned subpatternId = term.atom.ids.subpatternId;
+             if (term.type == ByteTerm::TypeBackwardParenthesesSubpatternOnceEnd) {
+                 // Matched backwards: the capture starts at the current position.
+                 output[(subpatternId << 1)] = input.getPos() - term.inputPosition;
+@@ -1342,7 +1342,7 @@ public:
+         BackTrackInfoParenthesesOnce* backTrack = reinterpret_cast<BackTrackInfoParenthesesOnce*>(context->frame + term.frameLocation);
+ 
+         if (term.capture()) {
+-            unsigned subpatternId = term.atom.subpatternId;
++            unsigned subpatternId = term.atom.ids.subpatternId;
+             output[(subpatternId << 1)] = offsetNoMatch;
+             output[(subpatternId << 1) + 1] = offsetNoMatch;
+         }
+@@ -1387,7 +1387,7 @@ public:
+                     // the same anyway! (We don't pre-check for greedy or non-greedy matches.)
+                     ASSERT((&term - term.atom.parenthesesWidth)->type == ByteTerm::TypeParenthesesSubpatternOnceBegin || (&term - term.atom.parenthesesWidth)->type == ByteTerm::TypeBackwardParenthesesSubpatternOnceBegin);
+                     ASSERT((&term - term.atom.parenthesesWidth)->inputPosition == term.inputPosition);
+-                    unsigned subpatternId = term.atom.subpatternId;
++                    unsigned subpatternId = term.atom.ids.subpatternId;
+                     if (term.type == ByteTerm::TypeBackwardParenthesesSubpatternOnceEnd)
+                         output[(subpatternId << 1) + 1] = input.getPos() - term.inputPosition;
+                     else
+@@ -1487,6 +1487,10 @@ public:
+ 
+         // We've failed to match parens; if they are inverted, this is win!
+         if (term.invert()) {
++            if (term.containsAnyCaptures()) {
++                for (unsigned subpattern = term.subpatternId(); subpattern <= term.lastSubpatternId(); subpattern++)
++                    output[subpattern << 1] = offsetNoMatch;
++            }
+             context->term += term.atom.parenthesesWidth;
+             return true;
+         }
+@@ -1521,6 +1525,11 @@ public:
+ 
+         input.setPos(backTrack->begin);
+ 
++        if (term.containsAnyCaptures()) {
++            for (unsigned subpattern = term.subpatternId(); subpattern <= term.lastSubpatternId(); subpattern++)
++                output[subpattern << 1] = offsetNoMatch;
++        }
++
+         context->term -= term.atom.parenthesesWidth;
+         return false;
+     }
+@@ -2445,7 +2454,7 @@ public:
+ 
+     // If nestedInBackwardBody is true the assertion is a lookbehind inside a backwards matched body and
+     // its end term is a TypeLookbehindAssertionEnd, which keeps the position where the body ended.
+-    void atomParentheticalAssertionEnd(unsigned inputPosition, unsigned frameLocation, Checked<unsigned> quantityMaxCount, QuantifierType quantityType, bool nestedInBackwardBody = false)
++    void atomParentheticalAssertionEnd(unsigned inputPosition, unsigned lastSubpatternId, unsigned frameLocation, Checked<unsigned> quantityMaxCount, QuantifierType quantityType, bool nestedInBackwardBody = false)
+     {
+         unsigned beginTerm = popParenthesesStack();
+         closeAlternative(beginTerm + 1);
+@@ -2454,11 +2463,13 @@ public:
+         ASSERT(m_bodyDisjunction->terms[beginTerm].type == ByteTerm::TypeParentheticalAssertionBegin);
+ 
+         bool invert = m_bodyDisjunction->terms[beginTerm].invert();
+-        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.subpatternId;
++        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.ids.subpatternId;
+ 
+         m_bodyDisjunction->terms.append(ByteTerm(nestedInBackwardBody ? ByteTerm::TypeLookbehindAssertionEnd : ByteTerm::TypeParentheticalAssertionEnd, subpatternId, false, invert, inputPosition));
+         m_bodyDisjunction->terms[beginTerm].atom.parenthesesWidth = endTerm - beginTerm;
+         m_bodyDisjunction->terms[endTerm].atom.parenthesesWidth = endTerm - beginTerm;
++        m_bodyDisjunction->terms[beginTerm].atom.ids.lastSubpatternId = lastSubpatternId;
++        m_bodyDisjunction->terms[endTerm].atom.ids.lastSubpatternId = lastSubpatternId;
+         m_bodyDisjunction->terms[endTerm].frameLocation = frameLocation;
+ 
+         m_bodyDisjunction->terms[beginTerm].atom.quantityMaxCount = quantityMaxCount.unsafeGet();
+@@ -2543,7 +2554,7 @@ public:
+         ByteTerm& parenthesesBegin = m_bodyDisjunction->terms[beginTerm];
+ 
+         bool capture = parenthesesBegin.capture();
+-        unsigned subpatternId = parenthesesBegin.atom.subpatternId;
++        unsigned subpatternId = parenthesesBegin.atom.ids.subpatternId;
+         bool backward = parenthesesBegin.type == ByteTerm::TypeBackwardParenthesesSubpatternOnceBegin;
+ 
+         unsigned numSubpatterns = lastSubpatternId - subpatternId + 1;
+@@ -2577,7 +2588,7 @@ public:
+         ASSERT(m_bodyDisjunction->terms[beginTerm].type == ByteTerm::TypeParenthesesSubpatternOnceBegin || m_bodyDisjunction->terms[beginTerm].type == ByteTerm::TypeBackwardParenthesesSubpatternOnceBegin);
+ 
+         bool capture = m_bodyDisjunction->terms[beginTerm].capture();
+-        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.subpatternId;
++        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.ids.subpatternId;
+         bool backward = m_bodyDisjunction->terms[beginTerm].type == ByteTerm::TypeBackwardParenthesesSubpatternOnceBegin;
+ 
+         m_bodyDisjunction->terms.append(ByteTerm(backward ? ByteTerm::TypeBackwardParenthesesSubpatternOnceEnd : ByteTerm::TypeParenthesesSubpatternOnceEnd, subpatternId, capture, false, inputPosition));
+@@ -2602,7 +2613,7 @@ public:
+         ASSERT(m_bodyDisjunction->terms[beginTerm].type == ByteTerm::TypeParenthesesSubpatternTerminalBegin);
+ 
+         bool capture = m_bodyDisjunction->terms[beginTerm].capture();
+-        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.subpatternId;
++        unsigned subpatternId = m_bodyDisjunction->terms[beginTerm].atom.ids.subpatternId;
+ 
+         m_bodyDisjunction->terms.append(ByteTerm(ByteTerm::TypeParenthesesSubpatternTerminalEnd, subpatternId, capture, false, inputPosition));
+         m_bodyDisjunction->terms[beginTerm].atom.parenthesesWidth = endTerm - beginTerm;
+@@ -2749,7 +2760,7 @@ public:
+ 
+         // The end term of a lookbehind nested in a backwards matched body keeps the position where the
+         // body ended; in every other case the assertion is zero-width and rewinds to where it started.
+-        atomParentheticalAssertionEnd(0, term.frameLocation, term.quantityMaxCount, term.quantityType, isLookbehind && nestedInBackwardBody);
++        atomParentheticalAssertionEnd(0, term.parentheses.lastSubpatternId, term.frameLocation, term.quantityMaxCount, term.quantityType, isLookbehind && nestedInBackwardBody);
+ 
+         if (uncheckAmount) {
+             checkInput(uncheckAmount);
+@@ -2917,7 +2928,7 @@ public:
+ 
+         auto dumpCaptured = [&](ByteTerm& term) {
+             if (term.capture())
+-                out.print(" captured (#", term.atom.subpatternId, ")");
++                out.print(" captured (#", term.atom.ids.subpatternId, ")");
+         };
+ 
+         auto dumpInverted = [&](ByteTerm& term) {
+@@ -3064,7 +3075,7 @@ public:
+                 break;
+             case ByteTerm::TypeBackReference:
+                 outputTermIndexAndNest(idx, nesting);
+-                out.print("BackReference #", term.atom.subpatternId);
++                out.print("BackReference #", term.atom.ids.subpatternId);
+                 dumpQuantity(term);
+                 break;
+             case ByteTerm::TypeParenthesesSubpattern:
+@@ -3204,7 +3215,7 @@ public:
+                 break;
+             case ByteTerm::TypeBackwardBackReference:
+                 outputTermIndexAndNest(idx, nesting);
+-                out.print("BackwardBackReference #", term.atom.subpatternId);
++                out.print("BackwardBackReference #", term.atom.ids.subpatternId);
+                 dumpInputPosition(term);
+                 dumpFrameLocation(term);
+                 dumpQuantity(term);
+diff --git a/Source/JavaScriptCore/yarr/YarrInterpreter.h b/Source/JavaScriptCore/yarr/YarrInterpreter.h
+index f9b67e9cac..6e8b83f6ea 100644
+--- a/Source/JavaScriptCore/yarr/YarrInterpreter.h
++++ b/Source/JavaScriptCore/yarr/YarrInterpreter.h
+@@ -49,7 +49,10 @@ struct ByteTerm {
+                     UChar32 hi;
+                 } casedCharacter;
+                 CharacterClass* characterClass;
+-                unsigned subpatternId;
++                struct {
++                    unsigned subpatternId;
++                    unsigned lastSubpatternId;
++                } ids;
+             };
+             union {
+                 ByteDisjunction* parenthesesDisjunction;
+@@ -202,7 +205,8 @@ struct ByteTerm {
+         , m_capture(capture)
+         , m_invert(false)
+     {
+-        atom.subpatternId = subpatternId;
++        atom.ids.subpatternId = subpatternId;
++        atom.ids.lastSubpatternId = 0;
+         atom.parenthesesDisjunction = parenthesesInfo;
+         atom.quantityType = QuantifierFixedCount;
+         atom.quantityMinCount = 1;
+@@ -225,7 +229,8 @@ struct ByteTerm {
+         , m_capture(capture)
+         , m_invert(invert)
+     {
+-        atom.subpatternId = subpatternId;
++        atom.ids.subpatternId = subpatternId;
++        atom.ids.lastSubpatternId = 0;
+         atom.quantityType = QuantifierFixedCount;
+         atom.quantityMinCount = 1;
+         atom.quantityMaxCount = 1;
+@@ -349,6 +354,22 @@ struct ByteTerm {
+         return m_invert;
+     }
+ 
++    bool containsAnyCaptures()
++    {
++        ASSERT(type == TypeParentheticalAssertionBegin || type == TypeParentheticalAssertionEnd || type == TypeLookbehindAssertionEnd);
++        return lastSubpatternId() >= subpatternId();
++    }
++
++    unsigned subpatternId()
++    {
++        return atom.ids.subpatternId;
++    }
++
++    unsigned lastSubpatternId()
++    {
++        return atom.ids.lastSubpatternId;
++    }
++
+     bool capture()
+     {
+         return m_capture;
+diff --git a/Source/JavaScriptCore/yarr/YarrJIT.cpp b/Source/JavaScriptCore/yarr/YarrJIT.cpp
+index 1abe6af25c..9bc95fef9c 100644
+--- a/Source/JavaScriptCore/yarr/YarrJIT.cpp
++++ b/Source/JavaScriptCore/yarr/YarrJIT.cpp
+@@ -2324,6 +2324,8 @@ class YarrGenerator final : public YarrJITInfo, private MacroAssembler {
+                     // PRIOR alteranative, and we will only check input availability if we
+                     // need to progress it forwards.
+                     op.m_reentry = label();
++                    if (compileMode == IncludeSubpatterns && priorAlternative->needToCleanupCaptures())
++                        clearMatches(priorAlternative->firstCleanupSubpatternId(), priorAlternative->m_lastSubpatternId);
+                     if (alternative->m_minimumSize > priorAlternative->m_minimumSize) {
+                         add32(Imm32(alternative->m_minimumSize - priorAlternative->m_minimumSize), index);
+                         op.m_jumps.append(jumpIfNoAvailableInput());
+@@ -3368,8 +3370,12 @@ class YarrGenerator final : public YarrJITInfo, private MacroAssembler {
+                     // is treated as a successful match - jump to the end of the
+                     // subpattern. We already have adjusted the input position
+                     // back to that before the assertion, which is correct.
+-                    if (term->invert())
++                    if (term->invert()) {
++                        // Since the subpattern failed, clear any captures it may have made.
++                        if (compileMode == IncludeSubpatterns && term->containsAnyCaptures())
++                            clearMatches(term->parentheses.subpatternId, term->parentheses.lastSubpatternId);
+                         jump(endOp.m_reentry);
++                    }
+ 
+                     m_backtrackingState.fallthrough();
+                 }
+@@ -3383,10 +3389,6 @@ class YarrGenerator final : public YarrJITInfo, private MacroAssembler {
+                 break;
+             }
+             case OpParentheticalAssertionEnd: {
+-                // FIXME: We should really be clearing any nested subpattern
+-                // matches on bailing out from after the pattern. Firefox has
+-                // this bug too (presumably because they use YARR!)
+-
+                 // Never backtrack into an assertion; later failures bail to before the begin.
+                 m_backtrackingState.takeBacktracksToJumpList(op.m_jumps, this);
+ 
+diff --git a/Source/JavaScriptCore/yarr/YarrPattern.cpp b/Source/JavaScriptCore/yarr/YarrPattern.cpp
+index a593bd90f7..3310bb9ef4 100644
+--- a/Source/JavaScriptCore/yarr/YarrPattern.cpp
++++ b/Source/JavaScriptCore/yarr/YarrPattern.cpp
+@@ -602,7 +602,7 @@ public:
+ 
+         auto parenthesesDisjunction = makeUnique<PatternDisjunction>(m_alternative);
+         m_alternative->m_terms.append(PatternTerm(PatternTerm::TypeParenthesesSubpattern, subpatternId, parenthesesDisjunction.get(), capture, false));
+-        m_alternative = parenthesesDisjunction->addNewAlternative();
++        m_alternative = parenthesesDisjunction->addNewAlternative(m_pattern.m_numSubpatterns);
+         m_pattern.m_disjunctions.append(WTFMove(parenthesesDisjunction));
+     }
+ 
+@@ -610,7 +610,7 @@ public:
+     {
+         auto parenthesesDisjunction = makeUnique<PatternDisjunction>(m_alternative);
+         m_alternative->m_terms.append(PatternTerm(PatternTerm::TypeParentheticalAssertion, m_pattern.m_numSubpatterns + 1, parenthesesDisjunction.get(), false, invert, isLookbehind));
+-        m_alternative = parenthesesDisjunction->addNewAlternative();
++        m_alternative = parenthesesDisjunction->addNewAlternative(m_pattern.m_numSubpatterns);
+         m_invertParentheticalAssertion = invert;
+         if (isLookbehind) {
+             m_pattern.m_containsLookbehind = true;
+@@ -714,7 +714,8 @@ public:
+                     newDisjunction = makeUnique<PatternDisjunction>();
+                     newDisjunction->m_parent = disjunction->m_parent;
+                 }
+-                PatternAlternative* newAlternative = newDisjunction->addNewAlternative();
++                PatternAlternative* newAlternative = newDisjunction->addNewAlternative(alternative->m_firstSubpatternId);
++                newAlternative->m_lastSubpatternId = alternative->m_lastSubpatternId;
+                 newAlternative->m_terms.reserveInitialCapacity(alternative->m_terms.size());
+                 for (unsigned i = 0; i < alternative->m_terms.size(); ++i)
+                     newAlternative->m_terms.append(copyTerm(alternative->m_terms[i], filterStartsWithBOL));
+@@ -800,7 +801,9 @@ public:
+ 
+     void disjunction()
+     {
+-        m_alternative = m_alternative->m_parent->addNewAlternative();
++        if (!m_alternative->m_parent->m_parent)
++            m_alternative->m_lastSubpatternId = m_pattern.m_numSubpatterns;
++        m_alternative = m_alternative->m_parent->addNewAlternative(m_pattern.m_numSubpatterns);
+     }
+ 
+     // Backwards matching terms (in lookbehind bodies) move the input position as they match, so unlike
+diff --git a/Source/JavaScriptCore/yarr/YarrPattern.h b/Source/JavaScriptCore/yarr/YarrPattern.h
+index 69d5d70bef..183def0ef4 100644
+--- a/Source/JavaScriptCore/yarr/YarrPattern.h
++++ b/Source/JavaScriptCore/yarr/YarrPattern.h
+@@ -276,7 +276,8 @@ struct PatternTerm {
+ 
+     bool containsAnyCaptures()
+     {
+-        ASSERT(this->type == TypeParenthesesSubpattern);
++        ASSERT(this->type == TypeParenthesesSubpattern || this->type == TypeParentheticalAssertion);
++        ASSERT(this->type != TypeParentheticalAssertion || parentheses.subpatternId == YarrPattern::errorId - 1 || parentheses.subpatternId <= parentheses.lastSubpatternId);
+         return parentheses.lastSubpatternId >= parentheses.subpatternId;
+     }
+ 
+@@ -304,8 +305,10 @@ struct PatternTerm {
+ struct PatternAlternative {
+     WTF_MAKE_FAST_ALLOCATED;
+ public:
+-    PatternAlternative(PatternDisjunction* disjunction)
++    PatternAlternative(PatternDisjunction* disjunction, unsigned firstSubpatternId = 1)
+         : m_parent(disjunction)
++        , m_firstSubpatternId(firstSubpatternId)
++        , m_lastSubpatternId(0)
+         , m_onceThrough(false)
+         , m_hasFixedSize(false)
+         , m_startsWithBOL(false)
+@@ -339,11 +342,23 @@ public:
+ 
+     Vector<PatternTerm> m_terms;
+     PatternDisjunction* m_parent;
++    unsigned m_firstSubpatternId;
++    unsigned m_lastSubpatternId;
+     unsigned m_minimumSize;
+     bool m_onceThrough : 1;
+     bool m_hasFixedSize : 1;
+     bool m_startsWithBOL : 1;
+     bool m_containsBOL : 1;
++
++    bool needToCleanupCaptures() const
++    {
++        return m_lastSubpatternId >= m_firstSubpatternId;
++    }
++
++    unsigned firstCleanupSubpatternId() const
++    {
++        return m_firstSubpatternId;
++    }
+ };
+ 
+ struct PatternDisjunction {
+@@ -361,6 +376,12 @@ public:
+         return static_cast<PatternAlternative*>(m_alternatives.last().get());
+     }
+ 
++    PatternAlternative* addNewAlternative(unsigned firstSubpatternId)
++    {
++        m_alternatives.append(makeUnique<PatternAlternative>(this, firstSubpatternId));
++        return static_cast<PatternAlternative*>(m_alternatives.last().get());
++    }
++
+     void dump(PrintStream&, YarrPattern*, unsigned);
+ 
+     Vector<std::unique_ptr<PatternAlternative>> m_alternatives;

@@ -1,0 +1,302 @@
+diff --git a/LayoutTests/imported/w3c/ChangeLog b/LayoutTests/imported/w3c/ChangeLog
+index 7565d6060140b..71bd287113310 100644
+--- a/LayoutTests/imported/w3c/ChangeLog
++++ b/LayoutTests/imported/w3c/ChangeLog
+@@ -1,3 +1,12 @@
++2021-09-02  Antti Koivisto  <antti@apple.com>
++
++        [CSS Cascade Layers] Support layer argument in @import rules
++        https://bugs.webkit.org/show_bug.cgi?id=229795
++
++        Reviewed by Simon Fraser.
++
++        * web-platform-tests/css/css-cascade/layer-import-expected.txt:
++
+ 2021-09-02  Youenn Fablet  <youenn@apple.com>
+ 
+         Migrate LibWebRTCMediaEndpoint from OnRenegotiationNeeded to OnRenegotiationNeededEvent
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt b/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
+index cf6fc1fecb11d..142264d796f80 100644
+--- a/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
++++ b/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
+@@ -3,23 +3,23 @@ PASS A1 Layer rules with import
+ PASS A2 Layer rules with import
+ PASS A3 Layer rules with import
+ PASS A4 Layer rules with import
+-FAIL B1 Anonymous imports assert_equals: B1 Anonymous imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL B2 Anonymous imports assert_equals: B2 Anonymous imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS B1 Anonymous imports
++PASS B2 Anonymous imports
+ PASS B3 Anonymous imports
+-FAIL B4 Anonymous imports assert_equals: B4 Anonymous imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL C1 Named imports assert_equals: C1 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL C2 Named imports assert_equals: C2 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS B4 Anonymous imports
++PASS C1 Named imports
++PASS C2 Named imports
+ PASS C3 Named imports
+-FAIL C4 Named imports assert_equals: C4 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS C4 Named imports
+ PASS C5 Named imports
+ PASS C6 Named imports
+-FAIL C7 Named imports assert_equals: C7 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL C8 Named imports assert_equals: C8 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL C9 Named imports assert_equals: C9 Named imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL D1 Layer statement with imports assert_equals: D1 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS C7 Named imports
++PASS C8 Named imports
++PASS C9 Named imports
++PASS D1 Layer statement with imports
+ FAIL D2 Layer statement with imports assert_equals: D2 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+ FAIL D3 Layer statement with imports assert_equals: D3 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+ FAIL D4 Layer statement with imports assert_equals: D4 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+ FAIL D5 Layer statement with imports assert_equals: D5 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL D6 Layer statement with imports assert_equals: D6 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS D6 Layer statement with imports
+ 
+diff --git a/Source/WebCore/ChangeLog b/Source/WebCore/ChangeLog
+index 0a5aae6a703cb..d7cee5b31e9a3 100644
+--- a/Source/WebCore/ChangeLog
++++ b/Source/WebCore/ChangeLog
+@@ -1,3 +1,37 @@
++2021-09-02  Antti Koivisto  <antti@apple.com>
++
++        [CSS Cascade Layers] Support layer argument in @import rules
++        https://bugs.webkit.org/show_bug.cgi?id=229795
++
++        Reviewed by Simon Fraser.
++
++        Add support for
++
++        @import "style.css" layer;
++        @import "style.css" layer(foo);
++
++        * css/StyleRuleImport.cpp:
++        (WebCore::StyleRuleImport::create):
++        (WebCore::StyleRuleImport::StyleRuleImport):
++
++        Add layer name member.
++
++        * css/StyleRuleImport.h:
++        * css/parser/CSSParserImpl.cpp:
++        (WebCore::consumeCascadeLayerName):
++
++        Factor into a standalone function.
++
++        (WebCore::CSSParserImpl::consumeImportRule):
++
++        Parse layer and layer() arguments for @import.
++
++        (WebCore::CSSParserImpl::consumeLayerRule):
++        * style/RuleSet.cpp:
++        (WebCore::Style::RuleSet::Builder::addRulesFromSheet):
++
++        Register the layers specified in import rules.
++
+ 2021-09-02  Youenn Fablet  <youenn@apple.com>
+ 
+         Migrate LibWebRTCMediaEndpoint from OnRenegotiationNeeded to OnRenegotiationNeededEvent
+diff --git a/Source/WebCore/css/StyleRuleImport.cpp b/Source/WebCore/css/StyleRuleImport.cpp
+index 521735893964f..afcd25f6cf451 100644
+--- a/Source/WebCore/css/StyleRuleImport.cpp
++++ b/Source/WebCore/css/StyleRuleImport.cpp
+@@ -36,16 +36,17 @@
+ 
+ namespace WebCore {
+ 
+-Ref<StyleRuleImport> StyleRuleImport::create(const String& href, Ref<MediaQuerySet>&& media)
++Ref<StyleRuleImport> StyleRuleImport::create(const String& href, Ref<MediaQuerySet>&& media, std::optional<CascadeLayerName>&& cascadeLayerName)
+ {
+-    return adoptRef(*new StyleRuleImport(href, WTFMove(media)));
++    return adoptRef(*new StyleRuleImport(href, WTFMove(media), WTFMove(cascadeLayerName)));
+ }
+ 
+-StyleRuleImport::StyleRuleImport(const String& href, Ref<MediaQuerySet>&& media)
++StyleRuleImport::StyleRuleImport(const String& href, Ref<MediaQuerySet>&& media, std::optional<CascadeLayerName>&& cascadeLayerName)
+     : StyleRuleBase(StyleRuleType::Import)
+     , m_styleSheetClient(this)
+     , m_strHref(href)
+     , m_mediaQueries(WTFMove(media))
++    , m_cascadeLayerName(WTFMove(cascadeLayerName))
+ {
+     if (!m_mediaQueries)
+         m_mediaQueries = MediaQuerySet::create(String(), MediaQueryParserContext());
+diff --git a/Source/WebCore/css/StyleRuleImport.h b/Source/WebCore/css/StyleRuleImport.h
+index 60f9d96ddae12..a158fdb24186a 100644
+--- a/Source/WebCore/css/StyleRuleImport.h
++++ b/Source/WebCore/css/StyleRuleImport.h
+@@ -35,7 +35,7 @@ class StyleSheetContents;
+ class StyleRuleImport final : public StyleRuleBase {
+     WTF_MAKE_FAST_ALLOCATED;
+ public:
+-    static Ref<StyleRuleImport> create(const String& href, Ref<MediaQuerySet>&&);
++    static Ref<StyleRuleImport> create(const String& href, Ref<MediaQuerySet>&&, std::optional<CascadeLayerName>&&);
+ 
+     ~StyleRuleImport();
+     
+@@ -52,10 +52,12 @@ class StyleRuleImport final : public StyleRuleBase {
+     void requestStyleSheet();
+     const CachedCSSStyleSheet* cachedCSSStyleSheet() const { return m_cachedSheet.get(); }
+ 
++    const std::optional<CascadeLayerName>& cascadeLayerName() const { return m_cascadeLayerName; }
++
+ private:
+     // NOTE: We put the CachedStyleSheetClient in a member instead of inheriting from it
+     // to avoid adding a vptr to StyleRuleImport.
+-class ImportedStyleSheetClient final : public CachedStyleSheetClient {
++    class ImportedStyleSheetClient final : public CachedStyleSheetClient {
+     public:
+         ImportedStyleSheetClient(StyleRuleImport* ownerRule) : m_ownerRule(ownerRule) { }
+         virtual ~ImportedStyleSheetClient() = default;
+@@ -70,7 +72,7 @@ class ImportedStyleSheetClient final : public CachedStyleSheetClient {
+     void setCSSStyleSheet(const String& href, const URL& baseURL, const String& charset, const CachedCSSStyleSheet*);
+     friend class ImportedStyleSheetClient;
+ 
+-    StyleRuleImport(const String& href, Ref<MediaQuerySet>&&);
++    StyleRuleImport(const String& href, Ref<MediaQuerySet>&&, std::optional<CascadeLayerName>&&);
+ 
+     StyleSheetContents* m_parentStyleSheet { nullptr };
+ 
+@@ -78,6 +80,7 @@ class ImportedStyleSheetClient final : public CachedStyleSheetClient {
+     String m_strHref;
+     RefPtr<MediaQuerySet> m_mediaQueries;
+     RefPtr<StyleSheetContents> m_styleSheet;
++    std::optional<CascadeLayerName> m_cascadeLayerName;
+     CachedResourceHandle<CachedCSSStyleSheet> m_cachedSheet;
+     bool m_loading { false };
+ };
+diff --git a/Source/WebCore/css/parser/CSSParserImpl.cpp b/Source/WebCore/css/parser/CSSParserImpl.cpp
+index 1a9d7e877fea2..e5b74302e0ce4 100644
+--- a/Source/WebCore/css/parser/CSSParserImpl.cpp
++++ b/Source/WebCore/css/parser/CSSParserImpl.cpp
+@@ -507,6 +507,32 @@ RefPtr<StyleRuleCharset> CSSParserImpl::consumeCharsetRule(CSSParserTokenRange p
+     return StyleRuleCharset::create();
+ }
+ 
++enum class AllowAnonymous { Yes, No };
++static std::optional<CascadeLayerName> consumeCascadeLayerName(CSSParserTokenRange& range, AllowAnonymous allowAnonymous)
++{
++    CascadeLayerName name;
++    if (range.atEnd()) {
++        if (allowAnonymous == AllowAnonymous::Yes)
++            return name;
++        return { };
++    }
++
++    while (true) {
++        auto nameToken = range.consume();
++        if (nameToken.type() != IdentToken)
++            return { };
++
++        name.append(nameToken.value().toAtomString());
++
++        if (range.peek().type() != DelimiterToken || range.peek().delimiter() != '.')
++            break;
++        range.consume();
++    }
++
++    range.consumeWhitespace();
++    return name;
++}
++
+ RefPtr<StyleRuleImport> CSSParserImpl::consumeImportRule(CSSParserTokenRange prelude)
+ {
+     AtomString uri(consumeStringOrURI(prelude));
+@@ -520,8 +546,29 @@ RefPtr<StyleRuleImport> CSSParserImpl::consumeImportRule(CSSParserTokenRange pre
+         m_observerWrapper->observer().startRuleBody(endOffset);
+         m_observerWrapper->observer().endRuleBody(endOffset);
+     }
++
++    prelude.consumeWhitespace();
++
++    auto consumeCascadeLayer = [&]() -> std::optional<CascadeLayerName> {
++        if (!m_context.cascadeLayersEnabled)
++            return { };
++        
++        auto& token = prelude.peek();
++        if (token.type() == FunctionToken && equalIgnoringASCIICase(token.value(), "layer")) {
++            auto contents = CSSPropertyParserHelpers::consumeFunction(prelude);
++            return consumeCascadeLayerName(contents, AllowAnonymous::No);
++        }
++        if (token.type() == IdentToken && equalIgnoringASCIICase(token.value(), "layer")) {
++            prelude.consumeIncludingWhitespace();
++            return CascadeLayerName { };
++        }
++        return { };
++    };
++
++    auto cascadeLayerName = consumeCascadeLayer();
++    auto mediaQuerySet = MediaQueryParser::parseMediaQuerySet(prelude, MediaQueryParserContext(m_context));
+     
+-    return StyleRuleImport::create(uri, MediaQueryParser::parseMediaQuerySet(prelude, MediaQueryParserContext(m_context)).releaseNonNull());
++    return StyleRuleImport::create(uri, mediaQuerySet.releaseNonNull(), WTFMove(cascadeLayerName));
+ }
+ 
+ RefPtr<StyleRuleNamespace> CSSParserImpl::consumeNamespaceRule(CSSParserTokenRange prelude)
+@@ -687,33 +734,11 @@ RefPtr<StyleRuleLayer> CSSParserImpl::consumeLayerRule(CSSParserTokenRange prelu
+ 
+     auto preludeCopy = prelude;
+ 
+-    auto consumeName = [&]() -> std::optional<CascadeLayerName> {
+-        CascadeLayerName name;
+-        // Anonymous case.
+-        if (prelude.atEnd())
+-            return name;
+-
+-        while (true) {
+-            auto nameToken = prelude.consume();
+-            if (nameToken.type() != IdentToken)
+-                return { };
+-
+-            name.append(nameToken.value().toAtomString());
+-
+-            if (prelude.peek().type() != DelimiterToken || prelude.peek().delimiter() != '.')
+-                break;
+-            prelude.consume();
+-        }
+-
+-        prelude.consumeWhitespace();
+-        return name;
+-    };
+-
+     if (!block) {
+         // List syntax.
+         Vector<CascadeLayerName> nameList;
+         while (true) {
+-            auto name = consumeName();
++            auto name = consumeCascadeLayerName(prelude, AllowAnonymous::No);
+             if (!name)
+                 return nullptr;
+             nameList.append(*name);
+@@ -737,7 +762,7 @@ RefPtr<StyleRuleLayer> CSSParserImpl::consumeLayerRule(CSSParserTokenRange prelu
+         return StyleRuleLayer::create(WTFMove(nameList));
+     }
+ 
+-    auto name = consumeName();
++    auto name = consumeCascadeLayerName(prelude, AllowAnonymous::Yes);
+     if (!name)
+         return nullptr;
+ 
+diff --git a/Source/WebCore/style/RuleSet.cpp b/Source/WebCore/style/RuleSet.cpp
+index cca39dc1b33cf..17a79d29559db 100644
+--- a/Source/WebCore/style/RuleSet.cpp
++++ b/Source/WebCore/style/RuleSet.cpp
+@@ -376,9 +376,17 @@ void RuleSet::Builder::addRulesFromSheet(const StyleSheetContents& sheet)
+     for (auto& rule : sheet.importRules()) {
+         if (!rule->styleSheet())
+             continue;
++        
++        if (mediaQueryCollector.pushAndEvaluate(rule->mediaQueries())) {
++            auto& cascadeLayerName = rule->cascadeLayerName();
++            if (cascadeLayerName)
++                pushCascadeLayer(*cascadeLayerName);
+ 
+-        if (mediaQueryCollector.pushAndEvaluate(rule->mediaQueries()))
+             addRulesFromSheet(*rule->styleSheet());
++
++            if (cascadeLayerName)
++                popCascadeLayer(*cascadeLayerName);
++        }
+         mediaQueryCollector.pop(rule->mediaQueries());
+     }
+ 

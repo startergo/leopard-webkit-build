@@ -1,0 +1,244 @@
+diff --git a/JSTests/stress/regexp-backreference-backtrack-interpreter.js b/JSTests/stress/regexp-backreference-backtrack-interpreter.js
+new file mode 100644
+index 0000000000000..dcb7685f3d880
+--- /dev/null
++++ b/JSTests/stress/regexp-backreference-backtrack-interpreter.js
+@@ -0,0 +1,168 @@
++// With verbose set to false, this test is successful if there is no output.  Set verbose to true to see expected matches.
++let verbose = false;
++
++function arrayToString(arr)
++{
++    let str = '';
++    arr.forEach(function(v, index) {
++        if (typeof v == "string")
++            str += "\"" + v + "\"";
++        else
++            str += v;
++
++        if (index != (arr.length - 1))
++            str += ',';
++      });
++  return str;
++}
++
++function objectToString(obj)
++{
++    let str = "";
++
++    firstEntry = true;
++
++    for (const [key, value] of Object.entries(obj)) {
++        if (!firstEntry)
++            str += ", ";
++
++        str += key + ": " + dumpValue(value);
++
++        firstEntry = false;
++    }
++
++    return "{ " + str + " }";
++}
++
++function dumpValue(v)
++{
++    if (v === null)
++        return "<null>";
++
++    if (v === undefined)
++        return "<undefined>";
++
++    if (typeof v == "string")
++        return "\"" + v + "\"";
++
++    let str = "";
++
++    if (v.length)
++        str += arrayToString(v);
++
++    if (v.groups) {
++        groupStr = objectToString(v.groups);
++
++        if (str.length) {
++            if ( groupStr.length)
++                str += ", " + groupStr;
++        } else
++            str = groupStr;
++    }
++
++    return "[ " + str + " ]";
++}
++
++function compareArray(expected, actual)
++{
++    if (expected === null && actual === null)
++        return true;
++
++    if (expected === null) {
++        print("### expected is null, actual is not null");
++        return false;
++    }
++
++    if (actual === null) {
++        print("### expected is not null, actual is null");
++        return false;
++    }
++
++    if (expected.length !== actual.length) {
++        print("### expected.length: " + expected.length + ", actual.length: " + actual.length);
++        return false;
++    }
++
++    for (var i = 0; i < expected.length; i++) {
++        if (expected[i] !== actual[i]) {
++            print("### expected[" + i + "]: \"" + expected[i] + "\" !== actual[" + i + "]: \"" + actual[i] + "\"");
++            return false;
++        }
++    }
++
++    return true;
++}
++
++function compareGroups(expected, actual)
++{
++    if (expected === null && actual === null)
++        return true;
++
++    if (expected === null) {
++        print("### expected group is null, actual group is not null");
++        return false;
++    }
++
++    if (actual === null) {
++        print("### expected group is not null, actual group is null");
++        return false;
++    }
++
++    for (const key in expected) {
++        if (expected[key] !== actual[key]) {
++            print("### expected." + key + ": " + dumpValue(expected[key]) + " !== actual." + key + ": " + dumpValue(actual[key]));
++            return false;
++        }
++    }
++
++    return true;
++}
++
++let testNumber = 0;
++
++function testRegExp(re, str, exp, groups)
++{
++    testNumber++;
++
++    if (groups)
++        exp.groups = groups;
++
++    let actual = re.exec(str);
++    let result = compareArray(exp, actual);;
++
++    if (exp && exp.groups) {
++        if (!compareGroups(exp.groups, actual.groups))
++            result = false;
++    }
++
++    if (result) {
++        if (verbose)
++            print(re.toString() + ".exec(" + dumpValue(str) + "), passed ", dumpValue(exp));
++    } else
++        print(re.toString() + ".exec(" + dumpValue(str) + "), FAILED test #" + testNumber + ", Expected ", dumpValue(exp), " got ", dumpValue(actual));
++}
++
++function testRegExpSyntaxError(reString, flags, expError)
++{
++    testNumber++;
++
++    let threw = false;
++
++    try {
++        let re = new RegExp(reString, flags);
++    } catch (e) {
++        threw = true;
++        if (e != expError)
++            print("FAILED test #" + testNumber + ", Expected /" + reString + "/" + flags + " to throw \"" + expError + "\" got \"" + e + "\"");
++        else if (verbose)
++            print("/" + reString + "/" + flags + " passed, it threw \"" + expError + "\" as expected");
++    }
++
++    if (!threw)
++        print("FAILED test #" + testNumber + ", Expected /" + reString + "/" + flags + " to throw \"" + expError + "\", but it didn't");
++}
++
++// Test 1
++testRegExp(/A(B(\k<t>C)D(?<t>))EFGHIJKLM|(?<t>\k<t>B)B/ , "aabbbccc", null);
++testRegExp(/A(B(\k<t>C)D(?<t>))EFGHIJKLM|(?<t>\k<t>*B)B/ , "aabbbccc", null);
++testRegExp(/A(B(\k<t>C)D(?<t>))EFGHIJKLM|(?<t>\k<t>*?B)B/ , "aabbbccc", null);
+diff --git a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+index 261fc2bdfcb16..eeacd7e732e9f 100644
+--- a/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
++++ b/Source/JavaScriptCore/yarr/YarrInterpreter.cpp
+@@ -962,6 +962,21 @@ class Interpreter {
+         ASSERT(term.type == ByteTerm::Type::BackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
++        // Initialize backtracking info first before we check for possible null matches.
++        switch (term.atom.quantityType) {
++        case QuantifierType::NonGreedy:
++            backTrack->matchAmount = 0;
++            FALLTHROUGH;
++
++        case QuantifierType::FixedCount:
++            backTrack->begin = input.getPos();
++            break;
++
++        case QuantifierType::Greedy:
++            backTrack->matchAmount = 0;
++            break;
++        }
++
+         unsigned subpatternId;
+ 
+         if (auto duplicateNamedGroupId = term.duplicateNamedGroupId()) {
+@@ -992,7 +1007,6 @@ class Interpreter {
+ 
+         switch (term.atom.quantityType) {
+         case QuantifierType::FixedCount: {
+-            backTrack->begin = input.getPos();
+             for (unsigned matchAmount = 0; matchAmount < term.atom.quantityMaxCount; ++matchAmount) {
+                 if (!tryConsumeBackReference(matchBegin, matchEnd, term)) {
+                     input.setPos(backTrack->begin);
+@@ -1007,13 +1021,10 @@ class Interpreter {
+             while ((matchAmount < term.atom.quantityMaxCount) && tryConsumeBackReference(matchBegin, matchEnd, term))
+                 ++matchAmount;
+             backTrack->matchAmount = matchAmount;
+-            backTrack->backReferenceSize = matchEnd - matchBegin;
+             return true;
+         }
+ 
+         case QuantifierType::NonGreedy:
+-            backTrack->begin = input.getPos();
+-            backTrack->matchAmount = 0;
+             return true;
+         }
+ 
+@@ -1026,8 +1037,19 @@ class Interpreter {
+         ASSERT(term.type == ByteTerm::Type::BackReference);
+         BackTrackInfoBackReference* backTrack = reinterpret_cast<BackTrackInfoBackReference*>(context->frame + term.frameLocation);
+ 
+-        unsigned matchBegin = output[(term.subpatternId() << 1)];
+-        unsigned matchEnd = output[(term.subpatternId() << 1) + 1];
++        unsigned subpatternId;
++
++        if (auto duplicateNamedGroupId = term.duplicateNamedGroupId()) {
++            subpatternId = output[pattern->offsetForDuplicateNamedGroupId(duplicateNamedGroupId)];
++            if (subpatternId < 1) {
++                // If we don't have a subpattern that matched, then the string to match is empty.
++                return false;
++            }
++        } else
++            subpatternId = term.subpatternId();
++
++        unsigned matchBegin = output[(subpatternId << 1)];
++        unsigned matchEnd = output[(subpatternId << 1) + 1];
+ 
+         if (matchBegin == offsetNoMatch)
+             return false;

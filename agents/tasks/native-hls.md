@@ -57,3 +57,18 @@ Never run ./build_610.sh yourself. No ssh. Commit with explicit paths only. Do n
 ## Report
 Design, files/functions, what HLS features are covered/not, gate output (3x media pages), limits, MANUAL items.
 FINAL reply must start with `FINAL REPORT`.
+
+## Round 2 (supervisor, 2026-12-05) — one real failure on 10.6 hardware
+
+Your worktree now has current main merged in (50a9a0d68a). slmacpro is offline; gate on the Mac mini:
+`WK_TEST_HOST=macmini ../../../tests/offline/run-webcore-gate.sh . --suite js --only 101- [--no-build]`.
+Supervisor gate on macmini: full 45/49; page 101 fails ONLY this check, 4 runs out of 4:
+  `master+audio rendition error: got 'code 4' expected 'no error'`
+Every other 101 check passes (canPlayType, ts, aes-128, fmp4 seek, variant cap). So the master playlist with an
+EXT-X-MEDIA TYPE=AUDIO rendition (separate audio playlist) ends in MEDIA_ERR_SRC_NOT_SUPPORTED on real 10.6.
+Find out why on the machine (system.log `[FFmpeg` lines for the webprobe pid around the failing step; the audio
+playlist fetch, its EXT-X-MAP init, the second demuxer, the "complete only when every playlist is fed" logic),
+fix it, and keep the host parser unit test green.
+
+Not yours: page 96 flakes on macmini on main too (2/4) — ignore it. 85/93 slow-machine timeouts — ignore.
+Done = page 101 PASS 5 runs in a row on macmini, and 86-89, 93, 94, 97, 98 still PASS. Commit by explicit path. FINAL REPORT.

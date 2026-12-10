@@ -1,0 +1,393 @@
+diff --git a/LayoutTests/imported/w3c/ChangeLog b/LayoutTests/imported/w3c/ChangeLog
+index bb742f82e3cc3..49d77f9255039 100644
+--- a/LayoutTests/imported/w3c/ChangeLog
++++ b/LayoutTests/imported/w3c/ChangeLog
+@@ -1,3 +1,12 @@
++2021-09-27  Antti Koivisto  <antti@apple.com>
++
++        [CSS Cascade Layers] Support @layer statement before @import statements
++        https://bugs.webkit.org/show_bug.cgi?id=230826
++
++        Reviewed by Simon Fraser.
++
++        * web-platform-tests/css/css-cascade/layer-import-expected.txt:
++
+ 2021-09-27  Kate Cheney  <katherine_cheney@apple.com>
+ 
+         Send CSP violation reports to the DOM window
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt b/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
+index 142264d796f80..72dc305a9839d 100644
+--- a/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
++++ b/LayoutTests/imported/w3c/web-platform-tests/css/css-cascade/layer-import-expected.txt
+@@ -17,9 +17,9 @@ PASS C7 Named imports
+ PASS C8 Named imports
+ PASS C9 Named imports
+ PASS D1 Layer statement with imports
+-FAIL D2 Layer statement with imports assert_equals: D2 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL D3 Layer statement with imports assert_equals: D3 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL D4 Layer statement with imports assert_equals: D4 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
+-FAIL D5 Layer statement with imports assert_equals: D5 Layer statement with imports, target 'first' expected "rgb(0, 128, 0)" but got "rgb(255, 0, 0)"
++PASS D2 Layer statement with imports
++PASS D3 Layer statement with imports
++PASS D4 Layer statement with imports
++PASS D5 Layer statement with imports
+ PASS D6 Layer statement with imports
+ 
+diff --git a/Source/WebCore/ChangeLog b/Source/WebCore/ChangeLog
+index f6a2f2a1d89c7..bfc022f84e8b1 100644
+--- a/Source/WebCore/ChangeLog
++++ b/Source/WebCore/ChangeLog
+@@ -1,3 +1,56 @@
++2021-09-27  Antti Koivisto  <antti@apple.com>
++
++        [CSS Cascade Layers] Support @layer statement before @import statements
++        https://bugs.webkit.org/show_bug.cgi?id=230826
++
++        Reviewed by Simon Fraser.
++
++        Support case like
++
++            @layer a, b;
++            @import url(foo.css);
++
++        Before this patch @import rules could only be preceded by a @charset rule.
++
++        * css/StyleRule.cpp:
++        (WebCore::StyleRuleLayer::createStatement):
++        (WebCore::StyleRuleLayer::createBlock):
++        (WebCore::StyleRuleLayer::create): Deleted.
++
++        Some clarifying renaming.
++
++        * css/StyleRule.h:
++        * css/StyleSheetContents.cpp:
++        (WebCore::StyleSheetContents::parserAppendRule):
++
++        Add a new m_layerRulesBeforeImportRules vector and put any early layer statements there.
++
++        (WebCore::StyleSheetContents::ruleAt const):
++        (WebCore::StyleSheetContents::ruleCount const):
++        (WebCore::StyleSheetContents::clearRules):
++        (WebCore::StyleSheetContents::wrapperInsertRule):
++        (WebCore::StyleSheetContents::wrapperDeleteRule):
++        * css/StyleSheetContents.h:
++        * css/parser/CSSParserImpl.cpp:
++        (WebCore::computeNewAllowedRules):
++        (WebCore::CSSParserImpl::consumeImportRule):
++        (WebCore::CSSParserImpl::consumeLayerRule):
++
++        Parsing support.
++
++        * css/parser/CSSParserImpl.h:
++        * style/RuleSet.cpp:
++        (WebCore::Style::RuleSet::Builder::addChildRules):
++        (WebCore::Style::RuleSet::Builder::addRulesFromSheet):
++
++        Register layers before imports.
++
++        (WebCore::Style::RuleSet::Builder::registerLayers):
++
++        Factor into a function.
++
++        * style/RuleSet.h:
++
+ 2021-09-27  Youenn Fablet  <youenn@apple.com>
+ 
+         iPadOS 15 / iOS 15 unable to decode VP9 stream
+diff --git a/Source/WebCore/css/StyleRule.cpp b/Source/WebCore/css/StyleRule.cpp
+index 9da1c86d2cd9a..0735750583883 100644
+--- a/Source/WebCore/css/StyleRule.cpp
++++ b/Source/WebCore/css/StyleRule.cpp
+@@ -500,17 +500,17 @@ StyleRuleLayer::StyleRuleLayer(const StyleRuleLayer& other)
+ {
+ }
+ 
+-Ref<StyleRuleLayer> StyleRuleLayer::create(Vector<CascadeLayerName>&& nameList)
++Ref<StyleRuleLayer> StyleRuleLayer::createStatement(Vector<CascadeLayerName>&& nameList)
+ {
+     return adoptRef(*new StyleRuleLayer(WTFMove(nameList)));
+ }
+ 
+-Ref<StyleRuleLayer> StyleRuleLayer::create(CascadeLayerName&& name, Vector<RefPtr<StyleRuleBase>>&& rules)
++Ref<StyleRuleLayer> StyleRuleLayer::createBlock(CascadeLayerName&& name, Vector<RefPtr<StyleRuleBase>>&& rules)
+ {
+     return adoptRef(*new StyleRuleLayer(WTFMove(name), WTFMove(rules)));
+ }
+ 
+-Ref<StyleRuleLayer> StyleRuleLayer::create(CascadeLayerName&& name, std::unique_ptr<DeferredStyleGroupRuleList>&& rules)
++Ref<StyleRuleLayer> StyleRuleLayer::createBlock(CascadeLayerName&& name, std::unique_ptr<DeferredStyleGroupRuleList>&& rules)
+ {
+     return adoptRef(*new StyleRuleLayer(WTFMove(name), WTFMove(rules)));
+ }
+diff --git a/Source/WebCore/css/StyleRule.h b/Source/WebCore/css/StyleRule.h
+index 97ec911eed3c7..542d2cd1b0f3e 100644
+--- a/Source/WebCore/css/StyleRule.h
++++ b/Source/WebCore/css/StyleRule.h
+@@ -290,12 +290,12 @@ class StyleRuleSupports final : public StyleRuleGroup {
+ 
+ class StyleRuleLayer final : public StyleRuleGroup {
+ public:
+-    static Ref<StyleRuleLayer> create(Vector<CascadeLayerName>&&);
+-    static Ref<StyleRuleLayer> create(CascadeLayerName&&, Vector<RefPtr<StyleRuleBase>>&&);
+-    static Ref<StyleRuleLayer> create(CascadeLayerName&&, std::unique_ptr<DeferredStyleGroupRuleList>&&);
++    static Ref<StyleRuleLayer> createStatement(Vector<CascadeLayerName>&&);
++    static Ref<StyleRuleLayer> createBlock(CascadeLayerName&&, Vector<RefPtr<StyleRuleBase>>&&);
++    static Ref<StyleRuleLayer> createBlock(CascadeLayerName&&, std::unique_ptr<DeferredStyleGroupRuleList>&&);
+     Ref<StyleRuleLayer> copy() const { return adoptRef(*new StyleRuleLayer(*this)); }
+ 
+-    bool isList() const { return WTF::holds_alternative<Vector<CascadeLayerName>>(m_nameVariant); }
++    bool isStatement() const { return WTF::holds_alternative<Vector<CascadeLayerName>>(m_nameVariant); }
+ 
+     auto& name() const { return WTF::get<CascadeLayerName>(m_nameVariant); }
+     auto& nameList() const { return WTF::get<Vector<CascadeLayerName>>(m_nameVariant); }
+diff --git a/Source/WebCore/css/StyleSheetContents.cpp b/Source/WebCore/css/StyleSheetContents.cpp
+index a6e971c626366..8fdfbbd8da466 100644
+--- a/Source/WebCore/css/StyleSheetContents.cpp
++++ b/Source/WebCore/css/StyleSheetContents.cpp
+@@ -133,6 +133,14 @@ void StyleSheetContents::parserAppendRule(Ref<StyleRuleBase>&& rule)
+ {
+     ASSERT(!rule->isCharsetRule());
+ 
++    if (is<StyleRuleLayer>(rule) && m_importRules.isEmpty() && m_childRules.isEmpty() && m_namespaceRules.isEmpty()) {
++        auto& layerRule = downcast<StyleRuleLayer>(rule.get());
++        if (layerRule.isStatement()) {
++            m_layerRulesBeforeImportRules.append(&layerRule);
++            return;
++        }
++    }
++
+     if (is<StyleRuleImport>(rule)) {
+         // Parser enforces that @import rules come before anything else except @charset.
+         ASSERT(m_childRules.isEmpty());
+@@ -146,9 +154,9 @@ void StyleSheetContents::parserAppendRule(Ref<StyleRuleBase>&& rule)
+         // Parser enforces that @namespace rules come before all rules other than
+         // import/charset rules
+         ASSERT(m_childRules.isEmpty());
+-        StyleRuleNamespace& namespaceRule = downcast<StyleRuleNamespace>(rule.get());
++        auto& namespaceRule = downcast<StyleRuleNamespace>(rule.get());
+         parserAddNamespace(namespaceRule.prefix(), namespaceRule.uri());
+-        m_namespaceRules.append(downcast<StyleRuleNamespace>(rule.ptr()));
++        m_namespaceRules.append(&namespaceRule);
+         return;
+     }
+ 
+@@ -170,6 +178,11 @@ StyleRuleBase* StyleSheetContents::ruleAt(unsigned index) const
+     ASSERT_WITH_SECURITY_IMPLICATION(index < ruleCount());
+     
+     unsigned childVectorIndex = index;
++    if (childVectorIndex < m_layerRulesBeforeImportRules.size())
++        return m_layerRulesBeforeImportRules[childVectorIndex].get();
++
++    childVectorIndex -= m_layerRulesBeforeImportRules.size();
++
+     if (childVectorIndex < m_importRules.size())
+         return m_importRules[childVectorIndex].get();
+ 
+@@ -186,6 +199,7 @@ StyleRuleBase* StyleSheetContents::ruleAt(unsigned index) const
+ unsigned StyleSheetContents::ruleCount() const
+ {
+     unsigned result = 0;
++    result += m_layerRulesBeforeImportRules.size();
+     result += m_importRules.size();
+     result += m_namespaceRules.size();
+     result += m_childRules.size();
+@@ -203,6 +217,7 @@ void StyleSheetContents::clearRules()
+         ASSERT(m_importRules.at(i)->parentStyleSheet() == this);
+         m_importRules[i]->clearParentStyleSheet();
+     }
++    m_layerRulesBeforeImportRules.clear();
+     m_importRules.clear();
+     m_namespaceRules.clear();
+     m_childRules.clear();
+@@ -224,6 +239,17 @@ bool StyleSheetContents::wrapperInsertRule(Ref<StyleRuleBase>&& rule, unsigned i
+     ASSERT(!rule->isCharsetRule());
+     
+     unsigned childVectorIndex = index;
++    if (childVectorIndex < m_layerRulesBeforeImportRules.size() || (childVectorIndex == m_layerRulesBeforeImportRules.size() && is<StyleRuleLayer>(rule))) {
++        if (!is<StyleRuleLayer>(rule))
++            return false;
++        auto& layerRule = downcast<StyleRuleLayer>(rule.get());
++        if (layerRule.isStatement())
++            m_layerRulesBeforeImportRules.insert(childVectorIndex, &layerRule);
++        else if (childVectorIndex < m_layerRulesBeforeImportRules.size())
++            return false;
++    }
++    childVectorIndex -= m_layerRulesBeforeImportRules.size();
++
+     if (childVectorIndex < m_importRules.size() || (childVectorIndex == m_importRules.size() && rule->isImportRule())) {
+         // Inserting non-import rule before @import is not allowed.
+         if (!is<StyleRuleImport>(rule))
+@@ -239,7 +265,6 @@ bool StyleSheetContents::wrapperInsertRule(Ref<StyleRuleBase>&& rule, unsigned i
+         return false;
+     childVectorIndex -= m_importRules.size();
+ 
+-    
+     if (childVectorIndex < m_namespaceRules.size() || (childVectorIndex == m_namespaceRules.size() && rule->isNamespaceRule())) {
+         // Inserting non-namespace rules other than import rule before @namespace is
+         // not allowed.
+@@ -278,6 +303,12 @@ void StyleSheetContents::wrapperDeleteRule(unsigned index)
+     ASSERT_WITH_SECURITY_IMPLICATION(index < ruleCount());
+ 
+     unsigned childVectorIndex = index;
++    if (childVectorIndex < m_layerRulesBeforeImportRules.size()) {
++        m_layerRulesBeforeImportRules.remove(childVectorIndex);
++        return;
++    }
++    childVectorIndex -= m_layerRulesBeforeImportRules.size();
++
+     if (childVectorIndex < m_importRules.size()) {
+         m_importRules[childVectorIndex]->clearParentStyleSheet();
+         m_importRules.remove(childVectorIndex);
+diff --git a/Source/WebCore/css/StyleSheetContents.h b/Source/WebCore/css/StyleSheetContents.h
+index 260e097a9a999..3bc2be28707d1 100644
+--- a/Source/WebCore/css/StyleSheetContents.h
++++ b/Source/WebCore/css/StyleSheetContents.h
+@@ -40,6 +40,7 @@ class Node;
+ class SecurityOrigin;
+ class StyleRuleBase;
+ class StyleRuleImport;
++class StyleRuleLayer;
+ class StyleRuleNamespace;
+ 
+ enum class CachePolicy : uint8_t;
+@@ -102,10 +103,10 @@ class StyleSheetContents final : public RefCounted<StyleSheetContents>, public C
+     void clearRules();
+ 
+     String encodingFromCharsetRule() const { return m_encodingFromCharsetRule; }
+-    // Rules other than @charset and @import.
+-    const Vector<RefPtr<StyleRuleBase>>& childRules() const { return m_childRules; }
++    const Vector<RefPtr<StyleRuleLayer>>& layerRulesBeforeImportRules() const { return m_layerRulesBeforeImportRules; }
+     const Vector<RefPtr<StyleRuleImport>>& importRules() const { return m_importRules; }
+     const Vector<RefPtr<StyleRuleNamespace>>& namespaceRules() const { return m_namespaceRules; }
++    const Vector<RefPtr<StyleRuleBase>>& childRules() const { return m_childRules; }
+ 
+     void notifyLoadedSheet(const CachedCSSStyleSheet*);
+     
+@@ -160,6 +161,7 @@ class StyleSheetContents final : public RefCounted<StyleSheetContents>, public C
+     String m_originalURL;
+ 
+     String m_encodingFromCharsetRule;
++    Vector<RefPtr<StyleRuleLayer>> m_layerRulesBeforeImportRules;
+     Vector<RefPtr<StyleRuleImport>> m_importRules;
+     Vector<RefPtr<StyleRuleNamespace>> m_namespaceRules;
+     Vector<RefPtr<StyleRuleBase>> m_childRules;
+diff --git a/Source/WebCore/css/parser/CSSParserImpl.cpp b/Source/WebCore/css/parser/CSSParserImpl.cpp
+index 247dfcbbb6100..128c73b8078d2 100644
+--- a/Source/WebCore/css/parser/CSSParserImpl.cpp
++++ b/Source/WebCore/css/parser/CSSParserImpl.cpp
+@@ -344,7 +344,9 @@ static CSSParserImpl::AllowedRulesType computeNewAllowedRules(CSSParserImpl::All
+     if (!rule || allowedRules == CSSParserImpl::KeyframeRules || allowedRules == CSSParserImpl::CounterStyleRules || allowedRules == CSSParserImpl::NoRules)
+         return allowedRules;
+     ASSERT(allowedRules <= CSSParserImpl::RegularRules);
+-    if (rule->isCharsetRule() || rule->isImportRule())
++    if (allowedRules <= CSSParserImpl::AllowLayerStatementRules && (rule->isCharsetRule() || rule->isLayerRule()))
++        return CSSParserImpl::AllowLayerStatementRules;
++    if (rule->isImportRule())
+         return CSSParserImpl::AllowImportRules;
+     if (rule->isNamespaceRule())
+         return CSSParserImpl::AllowNamespaceRules;
+@@ -557,7 +559,7 @@ RefPtr<StyleRuleImport> CSSParserImpl::consumeImportRule(CSSParserTokenRange pre
+     auto consumeCascadeLayer = [&]() -> std::optional<CascadeLayerName> {
+         if (!m_context.cascadeLayersEnabled)
+             return { };
+-        
++
+         auto& token = prelude.peek();
+         if (token.type() == FunctionToken && equalIgnoringASCIICase(token.value(), "layer")) {
+             auto contents = CSSPropertyParserHelpers::consumeFunction(prelude);
+@@ -814,7 +816,7 @@ RefPtr<StyleRuleLayer> CSSParserImpl::consumeLayerRule(CSSParserTokenRange prelu
+             m_observerWrapper->observer().endRuleBody(endOffset);
+         }
+ 
+-        return StyleRuleLayer::create(WTFMove(nameList));
++        return StyleRuleLayer::createStatement(WTFMove(nameList));
+     }
+ 
+     auto name = consumeCascadeLayerName(prelude, AllowAnonymous::Yes);
+@@ -826,7 +828,7 @@ RefPtr<StyleRuleLayer> CSSParserImpl::consumeLayerRule(CSSParserTokenRange prelu
+         return nullptr;
+ 
+     if (m_deferredParser)
+-        return StyleRuleLayer::create(WTFMove(*name), makeUnique<DeferredStyleGroupRuleList>(*block, *m_deferredParser));
++        return StyleRuleLayer::createBlock(WTFMove(*name), makeUnique<DeferredStyleGroupRuleList>(*block, *m_deferredParser));
+ 
+     if (m_observerWrapper) {
+         m_observerWrapper->observer().startRuleHeader(StyleRuleType::Layer, m_observerWrapper->startOffset(preludeCopy));
+@@ -843,7 +845,7 @@ RefPtr<StyleRuleLayer> CSSParserImpl::consumeLayerRule(CSSParserTokenRange prelu
+     if (m_observerWrapper)
+         m_observerWrapper->observer().endRuleBody(m_observerWrapper->endOffset(*block));
+ 
+-    return StyleRuleLayer::create(WTFMove(*name), WTFMove(rules));
++    return StyleRuleLayer::createBlock(WTFMove(*name), WTFMove(rules));
+ }
+ 
+ // FIXME-NEWPARSER: Support "apply"
+diff --git a/Source/WebCore/css/parser/CSSParserImpl.h b/Source/WebCore/css/parser/CSSParserImpl.h
+index e25fe5e2a7528..d8cf7b850137c 100644
+--- a/Source/WebCore/css/parser/CSSParserImpl.h
++++ b/Source/WebCore/css/parser/CSSParserImpl.h
+@@ -77,6 +77,7 @@ class CSSParserImpl {
+         // may follow it, i.e. @namespace rules and regular rules.
+         // AllowCharsetRules and AllowNamespaceRules behave similarly.
+         AllowCharsetRules,
++        AllowLayerStatementRules,
+         AllowImportRules,
+         AllowNamespaceRules,
+         RegularRules,
+diff --git a/Source/WebCore/style/RuleSet.cpp b/Source/WebCore/style/RuleSet.cpp
+index 397bf25948190..aed48537edfde 100644
+--- a/Source/WebCore/style/RuleSet.cpp
++++ b/Source/WebCore/style/RuleSet.cpp
+@@ -335,12 +335,9 @@ void RuleSet::Builder::addChildRules(const Vector<RefPtr<StyleRuleBase>>& rules)
+         }
+         if (is<StyleRuleLayer>(*rule)) {
+             auto& layerRule = downcast<StyleRuleLayer>(*rule);
+-            if (layerRule.isList()) {
+-                // List syntax that just registers the layers.
+-                for (auto& name : layerRule.nameList()) {
+-                    pushCascadeLayer(name);
+-                    popCascadeLayer(name);
+-                }
++            if (layerRule.isStatement()) {
++                // Statement syntax just registers the layers.
++                registerLayers(layerRule.nameList());
+                 continue;
+             }
+             // Block syntax.
+@@ -381,6 +378,9 @@ void RuleSet::Builder::addChildRules(const Vector<RefPtr<StyleRuleBase>>& rules)
+ 
+ void RuleSet::Builder::addRulesFromSheet(const StyleSheetContents& sheet)
+ {
++    for (auto& rule : sheet.layerRulesBeforeImportRules())
++        registerLayers(rule->nameList());
++
+     for (auto& rule : sheet.importRules()) {
+         if (!rule->styleSheet())
+             continue;
+@@ -417,6 +417,14 @@ void RuleSet::Builder::addStyleRule(const StyleRule& rule)
+         ruleSet->addRule(rule, selectorIndex, selectorListIndex++, currentCascadeLayerIdentifier, &mediaQueryCollector);
+ }
+ 
++void RuleSet::Builder::registerLayers(const Vector<CascadeLayerName>& names)
++{
++    for (auto& name : names) {
++        pushCascadeLayer(name);
++        popCascadeLayer(name);
++    }
++}
++
+ void RuleSet::Builder::pushCascadeLayer(const CascadeLayerName& name)
+ {
+     if (mode != Mode::Normal)
+diff --git a/Source/WebCore/style/RuleSet.h b/Source/WebCore/style/RuleSet.h
+index 57125cee887dc..4d76ccab639d9 100644
+--- a/Source/WebCore/style/RuleSet.h
++++ b/Source/WebCore/style/RuleSet.h
+@@ -171,6 +171,7 @@ class RuleSet : public RefCounted<RuleSet> {
+         void addChildRules(const Vector<RefPtr<StyleRuleBase>>&);
+         void addStyleRule(const StyleRule&);
+ 
++        void registerLayers(const Vector<CascadeLayerName>&);
+         void pushCascadeLayer(const CascadeLayerName&);
+         void popCascadeLayer(const CascadeLayerName&);
+         void updateCascadeLayerOrder();

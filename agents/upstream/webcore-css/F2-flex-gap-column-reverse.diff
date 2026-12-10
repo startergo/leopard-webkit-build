@@ -1,0 +1,136 @@
+diff --git a/LayoutTests/ChangeLog b/LayoutTests/ChangeLog
+index a29971e5ae2fd..2663ea529785f 100644
+--- a/LayoutTests/ChangeLog
++++ b/LayoutTests/ChangeLog
+@@ -1,3 +1,13 @@
++2021-12-08  Vitaly Dyachkov  <obyknovenius@me.com>
++
++        [css-flexbox] `gap` does not work correctly when `flex-direction: column-reverse` is applied
++        https://bugs.webkit.org/show_bug.cgi?id=225278
++
++        Reviewed by Sergio Villar Senin.
++
++        * imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap-expected.txt: Added.
++        * imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap.html: Added.
++
+ 2021-12-08  Antoine Quint  <graouts@webkit.org>
+ 
+         'border-radius shorthand is getting expanded in WebKit
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap-expected.txt b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap-expected.txt
+new file mode 100644
+index 0000000000000..cd79d0b2fd95c
+--- /dev/null
++++ b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap-expected.txt
+@@ -0,0 +1,3 @@
++
++PASS .flexbox 1
++
+diff --git a/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap.html b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap.html
+new file mode 100644
+index 0000000000000..770ad6dfda70e
+--- /dev/null
++++ b/LayoutTests/imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap.html
+@@ -0,0 +1,27 @@
++<!DOCTYPE html>
++<link rel="help" href="https://www.w3.org/TR/css-flexbox-1/#valdef-flex-direction-column-reverse">
++<link rel="help" href="https://drafts.csswg.org/css-align/#gap-shorthand">
++<style>
++  .flexbox {
++    display: flex;
++    flex-direction: column-reverse;
++    gap: 5px;
++    position: relative;
++    background-color: blue;
++  }
++  .flexbox > * {
++    height: 10px;
++    background-color: green;
++  }
++</style>
++<script src="/resources/testharness.js"></script>
++<script src="/resources/testharnessreport.js"></script>
++<script src="/resources/check-layout-th.js"></script>
++<body onload="checkLayout('.flexbox')">
++<div id=log></div>
++<div class="flexbox" data-expected-height="40">
++  <div data-offset-y="30"></div>
++  <div data-offset-y="15"></div>
++  <div data-offset-y="0"></div>
++</div>
++</body>
+diff --git a/Source/WebCore/ChangeLog b/Source/WebCore/ChangeLog
+index 01d13fff8bec1..e4eab9ac126f3 100644
+--- a/Source/WebCore/ChangeLog
++++ b/Source/WebCore/ChangeLog
+@@ -1,3 +1,23 @@
++2021-12-08  Vitaly Dyachkov  <obyknovenius@me.com>
++
++        [css-flexbox] `gap` does not work correctly when `flex-direction: column-reverse` is applied
++        https://bugs.webkit.org/show_bug.cgi?id=225278
++        rdar://problem/77708991
++
++        Reviewed by Sergio Villar Senin.
++
++        Whenever flex-direction: column-reverse is specified flexbox does always compute the flex item sizes and positions
++        ignoring the -reverse direction until the very end. After completing the computations we just need to swap offsets
++        to get the reversed positions. The code was properly considering space between items added by content justification
++        but it was not adding gaps. Fixed it by adding the gap size to the flex items' offsets.
++
++        Test: imported/w3c/web-platform-tests/css/css-flexbox/column-reverse-gap.html
++
++        * rendering/RenderFlexibleBox.cpp:
++        (WebCore::RenderFlexibleBox::layoutAndPlaceChildren):
++        (WebCore::RenderFlexibleBox::layoutColumnReverse):
++        * rendering/RenderFlexibleBox.h:
++
+ 2021-12-08  Lauro Moura  <lmoura@igalia.com>
+ 
+         REGRESSION(r286603) [GTK][WPE] WebGL broken after the ANGLE update.
+diff --git a/Source/WebCore/rendering/RenderFlexibleBox.cpp b/Source/WebCore/rendering/RenderFlexibleBox.cpp
+index ac6e39bf0f314..c296962baecf9 100644
+--- a/Source/WebCore/rendering/RenderFlexibleBox.cpp
++++ b/Source/WebCore/rendering/RenderFlexibleBox.cpp
+@@ -2023,7 +2023,7 @@ void RenderFlexibleBox::layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vect
+         // items since the start depends on the height of the flexbox, which we
+         // only know after we've positioned all the flex items.
+         updateLogicalHeight();
+-        layoutColumnReverse(children, crossAxisOffset, availableFreeSpace);
++        layoutColumnReverse(children, crossAxisOffset, availableFreeSpace, gapBetweenItems);
+     }
+ 
+     if (m_numberOfInFlowChildrenOnFirstLine == -1)
+@@ -2032,7 +2032,7 @@ void RenderFlexibleBox::layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vect
+     crossAxisOffset += maxChildCrossAxisExtent;
+ }
+ 
+-void RenderFlexibleBox::layoutColumnReverse(const Vector<FlexItem>& children, LayoutUnit crossAxisOffset, LayoutUnit availableFreeSpace)
++void RenderFlexibleBox::layoutColumnReverse(const Vector<FlexItem>& children, LayoutUnit crossAxisOffset, LayoutUnit availableFreeSpace, LayoutUnit gapBetweenItems)
+ {
+     // This is similar to the logic in layoutAndPlaceChildren, except we place
+     // the children starting from the end of the flexbox. We also don't need to
+@@ -2049,7 +2049,11 @@ void RenderFlexibleBox::layoutColumnReverse(const Vector<FlexItem>& children, La
+         mainAxisOffset -= mainAxisExtentForChild(child) + flowAwareMarginEndForChild(child);
+         setFlowAwareLocationForChild(child, LayoutPoint(mainAxisOffset, crossAxisOffset + flowAwareMarginBeforeForChild(child)));
+         mainAxisOffset -= flowAwareMarginStartForChild(child);
+-        mainAxisOffset -= justifyContentSpaceBetweenChildren(availableFreeSpace, distribution, children.size());
++        
++        if (i != children.size() - 1) {
++            // The last item does not get extra space added.
++            mainAxisOffset -= justifyContentSpaceBetweenChildren(availableFreeSpace, distribution, children.size()) + gapBetweenItems;
++        }
+     }
+ }
+     
+diff --git a/Source/WebCore/rendering/RenderFlexibleBox.h b/Source/WebCore/rendering/RenderFlexibleBox.h
+index c689b1bbe6a9b..2175a23b77d27 100644
+--- a/Source/WebCore/rendering/RenderFlexibleBox.h
++++ b/Source/WebCore/rendering/RenderFlexibleBox.h
+@@ -189,7 +189,7 @@ class RenderFlexibleBox : public RenderBlock {
+     void setOverridingMainSizeForChild(RenderBox&, LayoutUnit);
+     void prepareChildForPositionedLayout(RenderBox& child);
+     void layoutAndPlaceChildren(LayoutUnit& crossAxisOffset, Vector<FlexItem>&, LayoutUnit availableFreeSpace, bool relayoutChildren, Vector<LineContext>&, LayoutUnit gapBetweenItems);
+-    void layoutColumnReverse(const Vector<FlexItem>&, LayoutUnit crossAxisOffset, LayoutUnit availableFreeSpace);
++    void layoutColumnReverse(const Vector<FlexItem>&, LayoutUnit crossAxisOffset, LayoutUnit availableFreeSpace, LayoutUnit gapBetweenItems);
+     void alignFlexLines(Vector<LineContext>&, LayoutUnit gapBetweenLines);
+     void alignChildren(const Vector<LineContext>&);
+     void applyStretchAlignmentToChild(RenderBox& child, LayoutUnit lineCrossAxisExtent);
