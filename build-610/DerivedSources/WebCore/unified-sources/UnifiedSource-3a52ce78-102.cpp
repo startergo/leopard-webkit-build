@@ -1,8 +1,0 @@
-#include "JSStyleMedia.cpp"
-#include "JSStylePropertyMap.cpp"
-#include "JSStylePropertyMapReadOnly.cpp"
-#include "JSStyleSheet.cpp"
-#include "JSStyleSheetList.cpp"
-#include "JSSubtleCrypto.cpp"
-#include "JSText.cpp"
-#include "JSTextDecoder.cpp"

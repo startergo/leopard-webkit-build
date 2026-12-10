@@ -1,8 +1,0 @@
-#include "dom/ElementData.cpp"
-#include "dom/ElementRareData.cpp"
-#include "dom/ErrorEvent.cpp"
-#include "dom/Event.cpp"
-#include "dom/EventContext.cpp"
-#include "dom/EventDispatcher.cpp"
-#include "dom/EventListenerMap.cpp"
-#include "dom/EventLoop.cpp"

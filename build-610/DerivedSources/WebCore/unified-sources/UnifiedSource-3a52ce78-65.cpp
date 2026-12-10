@@ -1,8 +1,0 @@
-#include "JSParentNode.cpp"
-#include "JSPath2D.cpp"
-#include "JSPayerErrorFields.cpp"
-#include "JSPaymentAddress.cpp"
-#include "JSPaymentComplete.cpp"
-#include "JSPaymentCurrencyAmount.cpp"
-#include "JSPaymentDetailsBase.cpp"
-#include "JSPaymentDetailsInit.cpp"

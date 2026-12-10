@@ -1,8 +1,0 @@
-#include "JSTextTrackMediaSource.cpp"
-#include "JSTimeRanges.cpp"
-#include "JSTrackEvent.cpp"
-#include "JSTransferFunction.cpp"
-#include "JSTransitionEvent.cpp"
-#include "JSTreeWalker.cpp"
-#include "JSTypedOMCSSImageValue.cpp"
-#include "JSTypedOMCSSNumericValue.cpp"

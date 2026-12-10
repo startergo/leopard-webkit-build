@@ -1,8 +1,0 @@
-#include "rendering/RenderGeometryMap.cpp"
-#include "rendering/RenderGrid.cpp"
-#include "rendering/RenderHTMLCanvas.cpp"
-#include "rendering/RenderIFrame.cpp"
-#include "rendering/RenderImage.cpp"
-#include "rendering/RenderImageResource.cpp"
-#include "rendering/RenderImageResourceStyleImage.cpp"
-#include "rendering/RenderInline.cpp"

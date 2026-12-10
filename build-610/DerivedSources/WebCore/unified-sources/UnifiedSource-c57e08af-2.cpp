@@ -1,8 +1,0 @@
-#include "loader/DocumentLoader.cpp"
-#include "loader/DocumentThreadableLoader.cpp"
-#include "loader/DocumentWriter.cpp"
-#include "loader/EmptyClients.cpp"
-#include "loader/FTPDirectoryParser.cpp"
-#include "loader/FetchIdioms.cpp"
-#include "loader/FormState.cpp"
-#include "loader/FormSubmission.cpp"

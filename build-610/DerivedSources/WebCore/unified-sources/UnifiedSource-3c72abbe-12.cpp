@@ -1,8 +1,0 @@
-#include "platform/audio/EqualPowerPanner.cpp"
-#include "platform/audio/FFTConvolver.cpp"
-#include "platform/audio/FFTFrame.cpp"
-#include "platform/audio/HRTFDatabase.cpp"
-#include "platform/audio/HRTFDatabaseLoader.cpp"
-#include "platform/audio/HRTFElevation.cpp"
-#include "platform/audio/HRTFKernel.cpp"
-#include "platform/audio/HRTFPanner.cpp"

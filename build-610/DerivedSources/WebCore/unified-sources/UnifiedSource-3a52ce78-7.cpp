@@ -1,8 +1,0 @@
-#include "JSBlobCallback.cpp"
-#include "JSBlobEvent.cpp"
-#include "JSBlobLineEndings.cpp"
-#include "JSBlobPropertyBag.cpp"
-#include "JSByteLengthQueuingStrategy.cpp"
-#include "JSCDATASection.cpp"
-#include "JSCSSAnimation.cpp"
-#include "JSCSSFontFaceRule.cpp"

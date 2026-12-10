@@ -1,8 +1,0 @@
-#include "runtime/InitializeThreading.cpp"
-#include "runtime/InspectorInstrumentationObject.cpp"
-#include "runtime/InternalFunction.cpp"
-#include "runtime/IntlCollator.cpp"
-#include "runtime/IntlCollatorConstructor.cpp"
-#include "runtime/IntlCollatorPrototype.cpp"
-#include "runtime/IntlDateTimeFormat.cpp"
-#include "runtime/IntlDateTimeFormatConstructor.cpp"

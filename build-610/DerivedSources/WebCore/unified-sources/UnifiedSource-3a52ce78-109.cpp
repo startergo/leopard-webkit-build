@@ -1,8 +1,0 @@
-#include "JSWebGLCompressedTextureS3TC.cpp"
-#include "JSWebGLContextAttributes.cpp"
-#include "JSWebGLContextEvent.cpp"
-#include "JSWebGLDebugRendererInfo.cpp"
-#include "JSWebGLDebugShaders.cpp"
-#include "JSWebGLDepthTexture.cpp"
-#include "JSWebGLDrawBuffers.cpp"
-#include "JSWebGLFramebuffer.cpp"

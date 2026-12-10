@@ -1,8 +1,0 @@
-#include "rendering/mathml/RenderMathMLOperator.cpp"
-#include "rendering/mathml/RenderMathMLPadded.cpp"
-#include "rendering/mathml/RenderMathMLRoot.cpp"
-#include "rendering/mathml/RenderMathMLRow.cpp"
-#include "rendering/mathml/RenderMathMLScripts.cpp"
-#include "rendering/mathml/RenderMathMLSpace.cpp"
-#include "rendering/mathml/RenderMathMLToken.cpp"
-#include "rendering/mathml/RenderMathMLUnderOver.cpp"

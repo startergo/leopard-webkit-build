@@ -1,8 +1,0 @@
-#include "runtime/JSPropertyNameEnumerator.cpp"
-#include "runtime/JSProxy.cpp"
-#include "runtime/JSRunLoopTimer.cpp"
-#include "runtime/JSScope.cpp"
-#include "runtime/JSScriptFetchParameters.cpp"
-#include "runtime/JSScriptFetcher.cpp"
-#include "runtime/JSSegmentedVariableObject.cpp"
-#include "runtime/JSSet.cpp"
