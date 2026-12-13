@@ -1723,6 +1723,10 @@ EOF
 # ── Phase 10: Build DMG ────────────────────────────────────────────────────
 phase10_dmg() {
     info "Phase 10: Building DMG..."
+    # Never ship frameworks that are missing a symbol Safari 5.0.5 imports (it would crash with
+    # "dyld: Symbol not found" the first time Safari reaches that call).
+    "$PROJECT_ROOT/tests/offline/check-safari-imports.sh" "$BUILD_DIR/WebKit.app/Contents/Frameworks/10.6" \
+        || { err "frameworks do not export every symbol Safari 5.0.5 imports"; exit 1; }
     local NAME="WebKit-${VERSION}-SnowLeopard-x86_64"
     local DMG="$BUILD_DIR/$NAME.dmg"
     local STAGE="$BUILD_DIR/dmg_staging"
