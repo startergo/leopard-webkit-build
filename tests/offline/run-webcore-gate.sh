@@ -60,6 +60,9 @@ PY
 # webcore/unresolved-baseline.txt; anything NEW is reported.
 UNRES="$(printf '%s\n' "$UNRES" | grep -vxF -f "$HERE/webcore/unresolved-baseline.txt" | grep . )"
 if [ -n "$UNRES" ]; then echo "NEW UNRESOLVED C++ SYMBOLS (declared but never defined/exported - would crash with 'Symbol not found' at first call on 10.6):"; echo "$UNRES" | sed 's/^/  /'; fi
+# Safari 5.0.5 (the host app) binds JSC/WebKit symbols lazily: a missing export crashes Safari only when it first
+# reaches the call (e.g. WTF::currentTime). Treat any missing one as a build failure.
+"$HERE/check-safari-imports.sh" "$FW" || { echo "BUILD BREAKS SAFARI 5.0.5 (see above)"; exit 2; }
 echo "=== deploying frameworks to $HOST:$RFW"
 ssh -o BatchMode=yes -o ConnectTimeout=10 "$HOST" "mkdir -p $RFW $REMOTE/css $REMOTE/github $REMOTE/js" || { echo "cannot reach $HOST"; exit 2; }
 rsync -a --delete "$FW/" "$HOST:$RFW/" && rsync -a "$HERE/webcore/css/" "$HOST:$REMOTE/css/" && rsync -a "$HERE/webcore/github/" "$HOST:$REMOTE/github/" \
