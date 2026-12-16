@@ -239,12 +239,15 @@ phase1_ffmpeg() {
     rm -rf "$SRC"; mkdir -p "$BUILD_DIR/deps"
     tar -xJf "$DOWNLOADS_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$BUILD_DIR/deps"
     local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
-    ( cd "$SRC" && ./configure --prefix="$FFMPEG_DIST" --target-os=darwin --arch=$ARCH --enable-cross-compile --cc=clang \
+    ( cd "$SRC" && ./configure --prefix="$FFMPEG_DIST" --target-os=darwin --arch=$ARCH --enable-cross-compile --cc=clang --ar=/usr/bin/ar --ranlib=/usr/bin/ranlib \
         --extra-cflags="$T -O2" --extra-ldflags="$T" \
         --disable-asm --disable-shared --enable-static --disable-programs --disable-doc --disable-avdevice \
-        --disable-postproc --disable-avfilter --disable-swscale --disable-network --disable-autodetect >/dev/null \
-      && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null ) \
-        || { err "FFmpeg build failed (see $SRC/ffbuild/config.log)"; exit 1; }
+        --disable-postproc --disable-avfilter --disable-swscale --disable-network --disable-autodetect >"$SRC.configure.log" 2>&1 \
+      && make -j"$(sysctl -n hw.ncpu)" >"$SRC.make.log" 2>&1 && make install >>"$SRC.make.log" 2>&1 ) \
+        || { err "FFmpeg build failed (see $SRC.configure.log / $SRC.make.log)"; exit 1; }
+    # WebCore's FFmpegMalloc.c defines every libavutil/mem.c symbol (FFmpeg allocations go to their own
+    # malloc zone). Remove mem.o from the archive so a missing override is a link error, never a silent mix.
+    /usr/bin/ar d "$FFMPEG_DIST/lib/libavutil.a" mem.o && /usr/bin/ranlib "$FFMPEG_DIST/lib/libavutil.a"
     ok "FFmpeg $FFMPEG_VERSION built -> $FFMPEG_DIST"
 }
 
@@ -257,12 +260,16 @@ phase1_libwebp() {
     rm -rf "$SRC"; mkdir -p "$BUILD_DIR/deps"
     tar -xzf "$DOWNLOADS_DIR/libwebp-$LIBWEBP_VERSION.tar.gz" -C "$BUILD_DIR/deps"
     local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
-    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T" \
+    # Apple ar/ranlib: a GNU ar earlier in PATH writes archive members the 64-bit Mach-O linker rejects.
+    # Only the libraries are built (sharpyuv + src); the command-line tools are not needed.
+    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T" AR=/usr/bin/ar RANLIB=/usr/bin/ranlib \
         ./configure --host=x86_64-apple-darwin10 --prefix="$LIBWEBP_DIST" --disable-shared --enable-static \
         --enable-libwebpdemux --enable-libwebpmux --disable-libwebpdecoder --disable-gl --disable-sdl \
-        --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic >/dev/null \
-      && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null ) \
-        || { err "libwebp build failed (see $SRC/config.log)"; exit 1; }
+        --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic >"$SRC.configure.log" 2>&1 \
+      && make -C sharpyuv -j"$(sysctl -n hw.ncpu)" >"$SRC.make.log" 2>&1 \
+      && make -C src -j"$(sysctl -n hw.ncpu)" >>"$SRC.make.log" 2>&1 \
+      && make -C sharpyuv install >>"$SRC.make.log" 2>&1 && make -C src install >>"$SRC.make.log" 2>&1 ) \
+        || { err "libwebp build failed (see $SRC.configure.log / $SRC.make.log)"; exit 1; }
     ok "libwebp $LIBWEBP_VERSION built -> $LIBWEBP_DIST"
 }
 
