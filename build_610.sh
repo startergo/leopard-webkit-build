@@ -240,7 +240,7 @@ phase1_ffmpeg() {
     tar -xJf "$DOWNLOADS_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$BUILD_DIR/deps"
     local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
     ( cd "$SRC" && ./configure --prefix="$FFMPEG_DIST" --target-os=darwin --arch=$ARCH --enable-cross-compile --cc=clang --ar=/usr/bin/ar --ranlib=/usr/bin/ranlib \
-        --extra-cflags="$T -O2" --extra-ldflags="$T" \
+        --extra-cflags="$T -O2" --extra-ldflags="$T -L$CRT_DIST" \
         --disable-asm --disable-shared --enable-static --disable-programs --disable-doc --disable-avdevice \
         --disable-postproc --disable-avfilter --disable-swscale --disable-network --disable-autodetect >"$SRC.configure.log" 2>&1 \
       && make -j"$(sysctl -n hw.ncpu)" >"$SRC.make.log" 2>&1 && make install >>"$SRC.make.log" 2>&1 ) \
@@ -262,7 +262,7 @@ phase1_libwebp() {
     local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
     # Apple ar/ranlib: a GNU ar earlier in PATH writes archive members the 64-bit Mach-O linker rejects.
     # Only the libraries are built (sharpyuv + src); the command-line tools are not needed.
-    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T" AR=/usr/bin/ar RANLIB=/usr/bin/ranlib \
+    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T -L$CRT_DIST" AR=/usr/bin/ar RANLIB=/usr/bin/ranlib \
         ./configure --host=x86_64-apple-darwin10 --prefix="$LIBWEBP_DIST" --disable-shared --enable-static \
         --enable-libwebpdemux --enable-libwebpmux --disable-libwebpdecoder --disable-gl --disable-sdl \
         --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic >"$SRC.configure.log" 2>&1 \
