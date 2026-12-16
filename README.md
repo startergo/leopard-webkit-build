@@ -1,92 +1,40 @@
-# WebKit 604.5.6 for Mac OS X 10.6 Snow Leopard
+# WebKit 610 for Mac OS X 10.6 Snow Leopard
 
-Cross-compile WebKit (Safari 11.0) targeting **x86_64** on **macOS 10.6** from a modern Apple Silicon host.
+Build scripts for WebKit 610.1.15 (Safari 14-era engine) cross-compiled on an Apple Silicon Mac for
+Mac OS X 10.6.8 (x86_64). The result is `WebKit.app`, which runs Safari 5.0.5 with the new engine, packaged as
+`WebKit-610.1.15-SnowLeopard-x86_64.dmg`.
 
-## Quick Start
+## Layout
 
-```bash
-# Clone with submodules (~2 GB)
-git clone --recurse-submodules https://github.com/startergo/leopard-webkit-build.git
-
-# Build everything (dependencies + frameworks + package + DMG)
-./build.sh
-```
-
-The build produces a `WebKit.dmg` containing a ready-to-use Safari launcher:
-
-| Framework | Size | Description |
-|---|---|---|
-| JavaScriptCore.framework | 40M | JavaScript engine |
-| WebCore.framework | 64M | HTML/CSS/DOM/WebGL rendering |
-| WebKit.framework | 8.7M | Modern WebKit API |
-| WebKitLegacy.framework | 215K | Legacy WebKit API (WebView) |
-
-## Installation
-
-1. Open `WebKit.dmg`
-2. Run **`install.command`** to copy WebKit.app to `/Applications`
-3. Run **`enable advanced features.command`** to enable WebGL, WebAudio, and accelerated compositing
-4. Launch `/Applications/WebKit.app` — it starts Safari using the updated WebKit frameworks
-
-## Prerequisites
-
-- macOS with Xcode Command Line Tools
-- cmake, ninja (`brew install cmake ninja`)
-
-## Build Options
-
-```bash
-./build.sh                  # Full build (all phases)
-./build.sh --clean          # Remove all artifacts and rebuild
-./build.sh --reset          # Reset sources/locks to fresh state (no build)
-./build.sh --deps-only      # Only build ICU + libc++ dependencies
-./build.sh --patches        # Only apply source patches
-./build.sh --package-only   # Repackage existing build (phases 8-10 only)
-```
-
-## Build Phases
-
-| Phase | Description |
+| Path | What it is |
 |---|---|
-| 0 | Prerequisites check |
-| 1 | Build ICU 55 + libc++ 5.0.1 from source |
-| 2 | Apply source patches for 10.6 compat |
-| 3 | Generate overlay compat headers |
-| 4 | CMake configure (targeting 10.6 SDK) |
-| 5 | Post-cmake fixes (build.ninja patching) |
-| 6 | Ninja build (~5540 targets) |
-| 7 | Verify framework outputs |
-| 8 | Package into WebKit.app bundle |
-| 9 | Create install/config scripts |
-| 10 | Build DMG disk image |
+| `build_610.sh` | The build: dependencies (ICU 62.2, libc++), patches, CMake/ninja, packaging, DMG |
+| `sources_610/` | Submodule: the WebKit source, [startergo/WebKit](https://github.com/startergo/WebKit) branch `sl-port-610-final` (all 10.6 port changes live there) |
+| `patches-610/` | Build-system patches and the 10.6 SDK/compat overlays used by `build_610.sh` |
+| `shims/` | 10.6 math shim header |
+| `sdk/` | The Mac OS X 10.6 SDK the build compiles against |
+| `downloads/llvm-project`, `downloads/icu62-src/icu` | Submodules: libc++ 5.x and ICU 62.2 sources |
+| `tools/fix-forwarding-copies.py` | Post-CMake forwarding-header fix-up |
+| `tests/offline/check-safari-imports.sh` | Fails the DMG step if any symbol Safari 5.0.5 imports is missing from the frameworks |
 
-Each phase is idempotent — stamp files in `build/stamps/` track completion.
+## Build
 
-## Submodules
+```bash
+git clone --recurse-submodules -b development https://github.com/startergo/leopard-webkit-build.git
+cd leopard-webkit-build
+./build_610.sh                 # full build -> build-610/WebKit-610.1.15-SnowLeopard-x86_64.dmg
+./build_610.sh --package-only  # repackage an existing build (phases 8-10)
+```
 
-| Path | Repository | Ref |
-|---|---|---|
-| `sdk/MacOSX-SDKs` | [phracker/MacOSX-SDKs](https://github.com/phracker/MacOSX-SDKs) | 11.3 |
-| `source/webkit` | [WebKit/WebKit](https://github.com/WebKit/WebKit) | Safari-604.5.6 |
-| `downloads/icu` | [unicode-org/icu](https://github.com/unicode-org/icu) | release-55-1 |
-| `downloads/llvm-project` | [llvm/llvm-project](https://github.com/llvm/llvm-project) | llvmorg-5.0.1 |
+Build output goes to `build-610/` (not tracked).
 
-## Distribution Contents
+Not yet produced by the script: the prebuilt 10.6 libraries `dist/ffmpeg-4-x86_64` (FFmpeg 4, x86_64) and
+`dist/libwebp-1.6.0` must already exist in `dist/` before running a full build.
 
-The DMG includes:
+The system-wide TLS 1.2 installer in the DMG is fetched at packaging time from the
+[tls12-snow-leopard-merge](https://github.com/startergo/tls12-snow-leopard-merge) release (`gh release download`).
 
-- **WebKit.app** — Safari launcher with embedded frameworks and runtime libraries
-- **install.command** / **uninstall.command** — Install/remove from /Applications
-- **enable advanced features.command** — Enable WebGL, WebAudio, accelerated compositing, full-screen
-- **revert advanced features to defaults.command** — Reset to defaults
-- **disable/revert TopSites preview rendering.command** — Save CPU/RAM by disabling preview images
-- **Readme.txt** — Usage instructions
+## Install (on the 10.6 Mac)
 
-## Documentation
-
-- [BUILD.md](BUILD.md) — Step-by-step build instructions and configuration
-- [BUILD_REFERENCE.md](BUILD_REFERENCE.md) — Technical reference (frameworks, libraries, patches, comparison with PPC build)
-
-## License
-
-The build scripts and configuration in this repository are provided as-is. WebKit itself is covered by its own license (BSD/LGPL). ICU is distributed under the ICU License. LLVM/libc++ is under the LLVM License (Apache 2.0 with exceptions).
+See the Readme inside the DMG: Safari 5.0.5 in /Applications, the TLS 1.2 installer once per machine, then
+`install.command`.
