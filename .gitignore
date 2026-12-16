@@ -120,3 +120,6 @@ spikes/*/probe
 !/tools/fix-forwarding-copies.py
 !/tools/write-redirect.sh
 /patches-610/15-webcore-dragimage-gate-lp-simplified-displaystring.patch
+
+# Unused full 10.6 SDK copy (the build uses the sdk/MacOSX-SDKs submodule)
+/sdk/MacOSX10.6.real.sdk/
