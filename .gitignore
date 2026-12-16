@@ -118,4 +118,5 @@ spikes/*/probe
 !/tests/offline/webcore/safari505-imports.txt
 /tools/*
 !/tools/fix-forwarding-copies.py
+!/tools/write-redirect.sh
 /patches-610/15-webcore-dragimage-gate-lp-simplified-displaystring.patch
