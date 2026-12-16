@@ -211,6 +211,61 @@ phase1_libcxx() {
 }
 
 # ── Phase 2: Apply minimal branch-dependent 605 patches ────────────────────
+# Pinned third-party sources fetched by phase 1c/1d (downloaded into downloads/, checked by SHA-256).
+FFMPEG_VERSION="4.4.1"
+FFMPEG_SHA256="eadbad9e9ab30b25f5520fbfde99fae4a92a1ae3c0257a8d68569a4651e30e02"
+FFMPEG_DIST="$DIST_DIR/ffmpeg-4-x86_64"
+LIBWEBP_VERSION="1.6.0"
+LIBWEBP_SHA256="e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564"
+LIBWEBP_DIST="$DIST_DIR/libwebp-1.6.0"
+
+# fetch_pinned <url> <file> <sha256>: download into downloads/ once, refuse a mismatching file.
+fetch_pinned() {
+    local url="$1" file="$DOWNLOADS_DIR/$2" sha="$3"
+    mkdir -p "$DOWNLOADS_DIR"
+    if [ ! -f "$file" ] || [ "$(shasum -a 256 "$file" | awk '{print $1}')" != "$sha" ]; then
+        info "  downloading $url"
+        curl -fsSL -o "$file.part" "$url" || { err "download failed: $url"; exit 1; }
+        mv "$file.part" "$file"
+    fi
+    [ "$(shasum -a 256 "$file" | awk '{print $1}')" = "$sha" ] || { err "SHA-256 mismatch for $file"; exit 1; }
+}
+
+phase1_ffmpeg() {
+    if [ -f "$FFMPEG_DIST/lib/libavcodec.a" ]; then info "FFmpeg: present (shared dist/)"; return 0; fi
+    info "Phase 1c: Building FFmpeg $FFMPEG_VERSION (static, x86_64, 10.6)..."
+    fetch_pinned "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
+    local SRC="$BUILD_DIR/deps/ffmpeg-$FFMPEG_VERSION"
+    rm -rf "$SRC"; mkdir -p "$BUILD_DIR/deps"
+    tar -xJf "$DOWNLOADS_DIR/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$BUILD_DIR/deps"
+    local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
+    ( cd "$SRC" && ./configure --prefix="$FFMPEG_DIST" --target-os=darwin --arch=$ARCH --enable-cross-compile --cc=clang \
+        --extra-cflags="$T -O2" --extra-ldflags="$T" \
+        --disable-asm --disable-shared --enable-static --disable-programs --disable-doc --disable-avdevice \
+        --disable-postproc --disable-avfilter --disable-swscale --disable-network --disable-autodetect >/dev/null \
+      && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null ) \
+        || { err "FFmpeg build failed (see $SRC/ffbuild/config.log)"; exit 1; }
+    ok "FFmpeg $FFMPEG_VERSION built -> $FFMPEG_DIST"
+}
+
+phase1_libwebp() {
+    if [ -f "$LIBWEBP_DIST/lib/libwebp.a" ]; then info "libwebp: present (shared dist/)"; return 0; fi
+    info "Phase 1d: Building libwebp $LIBWEBP_VERSION (static, x86_64, 10.6)..."
+    fetch_pinned "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-$LIBWEBP_VERSION.tar.gz" \
+        "libwebp-$LIBWEBP_VERSION.tar.gz" "$LIBWEBP_SHA256"
+    local SRC="$BUILD_DIR/deps/libwebp-$LIBWEBP_VERSION"
+    rm -rf "$SRC"; mkdir -p "$BUILD_DIR/deps"
+    tar -xzf "$DOWNLOADS_DIR/libwebp-$LIBWEBP_VERSION.tar.gz" -C "$BUILD_DIR/deps"
+    local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
+    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T" \
+        ./configure --host=x86_64-apple-darwin10 --prefix="$LIBWEBP_DIST" --disable-shared --enable-static \
+        --enable-libwebpdemux --enable-libwebpmux --disable-libwebpdecoder --disable-gl --disable-sdl \
+        --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic >/dev/null \
+      && make -j"$(sysctl -n hw.ncpu)" >/dev/null && make install >/dev/null ) \
+        || { err "libwebp build failed (see $SRC/config.log)"; exit 1; }
+    ok "libwebp $LIBWEBP_VERSION built -> $LIBWEBP_DIST"
+}
+
 phase2_patches() {
     local stamp="$STAMP_DIR/patches-applied"
     if [ -f "$stamp" ] && ! $CLEAN; then info "Patches: already applied (stamp exists)"; return 0; fi
@@ -505,22 +560,26 @@ phase4_cmake() {
         GST_MIRROR="$MACPORTS_MIRROR"
         warn "    gst145-mirror not found at $GST145_MIRROR — falling back to macports-mirror (1.28.x, no GL)"
     else
-        err "    no gstreamer mirror found (looked for $GST145_MIRROR and $MACPORTS_MIRROR)"
-        err "    falling back to host /opt/local will cause int64/gint64 mismatch — aborting"
-        exit 1
+        # The build configures with -DLEOPARD_GSTREAMER=OFF (media runs on the FFmpeg backend), so no
+        # GStreamer/GLib mirror is needed; never fall back to the host's /opt/local (int64/gint64 mismatch).
+        info "    no gstreamer mirror in dist/ — not needed (LEOPARD_GSTREAMER=OFF)"
     fi
     # share/pkgconfig only exists for macports-mirror; include it conditionally.
-    if [ -d "$GST_MIRROR/share/pkgconfig" ]; then
+    if [ -z "$GST_MIRROR" ]; then
+        :
+    elif [ -d "$GST_MIRROR/share/pkgconfig" ]; then
         export PKG_CONFIG_PATH="$GST_MIRROR/lib/pkgconfig:$GST_MIRROR/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     else
         export PKG_CONFIG_PATH="$GST_MIRROR/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     fi
+    if [ -n "$GST_MIRROR" ]; then
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/include/gstreamer-1.0"
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/include/glib-2.0"
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/lib/glib-2.0/include"
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/include/orc-0.4"
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/include/gio-unix-2.0"
     COMMON_FLAGS="$COMMON_FLAGS -isystem $GST_MIRROR/include"
+    fi
 
     local CXX_FLAGS="$COMMON_FLAGS -std=gnu++14 -Wno-nontrivial-memcall -Wno-missing-template-arg-list-after-template-kw"
 
@@ -1890,6 +1949,8 @@ main() {
         phase0_prerequisites
         phase1_icu
         phase1_libcxx
+        phase1_ffmpeg
+        phase1_libwebp
         if $WORKTREE_MODE; then info "Worktree mode: phase 2 skipped (source tree is never reverted)"; else phase2_patches; fi
         if $PATCHES_ONLY; then ok "Patches applied. Exiting (--patches)."; exit 0; fi
         phase3_stubs
