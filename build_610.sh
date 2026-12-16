@@ -230,7 +230,7 @@ fetch_pinned() {
     mkdir -p "$DOWNLOADS_DIR"
     if [ ! -f "$file" ] || [ "$(shasum -a 256 "$file" | awk '{print $1}')" != "$sha" ]; then
         info "  downloading $url"
-        curl -fsSL -o "$file.part" "$url" || { err "download failed: $url"; exit 1; }
+        curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$file.part" "$url" || { err "download failed: $url"; exit 1; }
         mv "$file.part" "$file"
     fi
     [ "$(shasum -a 256 "$file" | awk '{print $1}')" = "$sha" ] || { err "SHA-256 mismatch for $file"; exit 1; }
@@ -619,6 +619,7 @@ phase4_cmake() {
 
     cmake -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
+        -DPYTHON_EXECUTABLE="$(command -v python3)" \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
         -DCMAKE_OSX_ARCHITECTURES="$ARCH" \
         -DCMAKE_SYSTEM_PROCESSOR="$ARCH" \
@@ -1195,8 +1196,7 @@ PYGEN
     local MJFA="$SOURCE_DIR/Source/JavaScriptCore/Scripts/make-js-file-arrays.py"
     local QTPR_JS="$SOURCE_DIR/Source/WebCore/Modules/plugins/QuickTimePluginReplacement.js"
     if [ ! -f "$UAS_H" ] && [ -f "$MJFA" ] && [ -f "$QTPR_JS" ]; then
-        local PY27="/Library/Frameworks/Python.framework/Versions/2.7/bin/python2.7"
-        [ -x "$PY27" ] || PY27="python3"
+        local PY27="python3"
         mkdir -p "$BUILD_DIR/DerivedSources/WebCore"
         ( cd "$BUILD_DIR/Source/WebCore" && "$PY27" "$MJFA" -n WebCore "$UAS_H" "$UAS_CPP" "$QTPR_JS" )             && info "  generated UserAgentScripts.h ($(wc -c < "$UAS_H" | tr -d ' ') bytes)"             || warn "  UserAgentScripts.h generation failed (RenderThemeMac.mm may not compile)"
     fi
