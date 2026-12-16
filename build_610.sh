@@ -65,6 +65,11 @@ DIST_DIR="$PROJECT_ROOT/dist"
 ICU_SRC="$DOWNLOADS_DIR/icu62-src/icu/icu4c"  # [leopard] ICU 62.2 (release-62-2 submodule) to match WebKit 610 bundled headers
 ICU_DIST="$DIST_DIR/icu"
 CRT_DIST="$DIST_DIR/crt"
+# The 10.6 SDK ships no crt1.10.6.o; phase 0 copies it here. LIBRARY_PATH reaches every executable link,
+# including the ones CMake runs on its own (WebCore's Widevine host POST_BUILD step).
+export LIBRARY_PATH="$CRT_DIST${LIBRARY_PATH:+:$LIBRARY_PATH}"
+# A DMG without the Widevine host silently loses Widevine: make its POST_BUILD step fatal here.
+export WK_WIDEVINE_STRICT="${WK_WIDEVINE_STRICT:-1}"
 LIBCXX_SRC="$DOWNLOADS_DIR/llvm-project/libcxx"
 LIBCXXABI_SRC="$DOWNLOADS_DIR/llvm-project/libcxxabi"
 LIBCXX_DIST="$DIST_DIR/libcxx"
@@ -262,7 +267,7 @@ phase1_libwebp() {
     local T="-target $ARCH-apple-macos10.6 -isysroot $SDK_DIR -fallow-unsupported"
     # Apple ar/ranlib: a GNU ar earlier in PATH writes archive members the 64-bit Mach-O linker rejects.
     # Only the libraries are built (sharpyuv + src); the command-line tools are not needed.
-    ( cd "$SRC" && CC="clang $T" CFLAGS="-O2" LDFLAGS="$T -L$CRT_DIST" AR=/usr/bin/ar RANLIB=/usr/bin/ranlib \
+    ( cd "$SRC" && CC="clang $T" CFLAGS="-Os" LDFLAGS="$T -L$CRT_DIST" AR=/usr/bin/ar RANLIB=/usr/bin/ranlib \
         ./configure --host=x86_64-apple-darwin10 --prefix="$LIBWEBP_DIST" --disable-shared --enable-static \
         --enable-libwebpdemux --enable-libwebpmux --disable-libwebpdecoder --disable-gl --disable-sdl \
         --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-wic >"$SRC.configure.log" 2>&1 \
