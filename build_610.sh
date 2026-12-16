@@ -1497,7 +1497,7 @@ int main(int argc, char **argv)
     return 1;
 }
 LAUNCHC_EOF
-    clang -target x86_64-apple-macos10.6 -arch x86_64 -isysroot "$SDK_DIR" -mmacosx-version-min=10.6 -Os \
+    clang -target x86_64-apple-macos10.6 -arch x86_64 -isysroot "$SDK_DIR" -mmacosx-version-min=10.6 -Os -L"$CRT_DIST" \
         -o "$MACOS_DIR/WebKit" "$BUILD_DIR/webkit_launcher.c" || { err "WebKit.app launcher build failed"; exit 1; }
     # App icon: WebKit's own launcher icon (Tools/WebKitLauncher, the WebKit nightly compass).
     cp "$SOURCE_DIR/Tools/WebKitLauncher/webkit.icns" "$RES_DIR/webkit.icns" 2>/dev/null \
