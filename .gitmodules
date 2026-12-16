@@ -10,3 +10,7 @@
 	path = downloads/icu62-src/icu
 	url = https://github.com/unicode-org/icu.git
 	branch = release-62-2
+[submodule "sources_610"]
+	path = sources_610
+	url = https://github.com/startergo/WebKit.git
+	branch = sl-port-610-final

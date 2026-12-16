@@ -1,9 +1,0 @@
-<!doctype html><script src="_check.js"></script><script>watchdog("61-importmap-scopes");</script>
-<script type="importmap">{ "imports": { "x": "./mods/x-global.js" }, "scopes": { "./mods/scoped/": { "x": "./mods/x-scoped.js" } } }</script>
-<script type="module">
-import x from "x";
-import inner from "./mods/scoped/check.js";
-check("top-level gets global", x, "global");
-check("scoped module gets scoped", inner, "scoped");
-finish("61-importmap-scopes");
-</script>

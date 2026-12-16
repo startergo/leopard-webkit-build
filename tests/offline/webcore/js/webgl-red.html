@@ -1,9 +1,0 @@
-<!DOCTYPE html><html><body style="margin:0;background:#000">
-<!-- Manual check (not in the gate): a WebGL canvas cleared to solid red, for screenshot capturability tests. -->
-<canvas id="c" width="960" height="540"></canvas>
-<script>
-var gl = document.getElementById("c").getContext("webgl") || document.getElementById("c").getContext("experimental-webgl");
-function draw() { gl.clearColor(1, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); requestAnimationFrame(draw); }
-if (gl) draw();
-setTimeout(function () { window.RESULT = "DONE gl=" + !!gl; }, 6000);
-</script></body></html>

@@ -75,3 +75,47 @@ build-jsc-host/
 /crash-repro-archives/
 downloads/ffmpeg-*/
 spikes/*/probe
+
+# ---------------------------------------------------------------------------
+# Kept OFFLINE only: the public repo carries just what build_610.sh needs to
+# build WebKit 610 (build_610.sh, patches-610/*.patch + overlays, shims/, sdk/,
+# submodules, tools/fix-forwarding-copies.py, the Safari import check).
+# Agents, ledgers, notes, reports, tests, spikes, old 604/605 builds, docs:
+/agents/
+/.github/
+/docs/
+/archive/
+/spikes/
+/source/
+/bundle/
+/build-jsc-host/
+/patches-605/
+/patches-610/pending/
+/patches-610/snowleopard-610/
+/patches-610/leopard-src/
+/patches-610/source-overlays/
+/patches-610/overlay-sdk-crt/
+/patches-610/rewrite-macports-pc-paths.sh
+/downloads/Patches_537.78.2/
+/downloads/patches-604/
+/*.md
+!/README.md
+/*.txt
+/*.log
+/*.png
+/*.bak
+/build.sh
+/build_605.sh
+/build-libcxx.sh
+/generate-supplement-patch.sh
+/fix-forwarding-headers.sh
+/tests/*
+!/tests/offline/
+/tests/offline/*
+!/tests/offline/check-safari-imports.sh
+!/tests/offline/webcore/
+/tests/offline/webcore/*
+!/tests/offline/webcore/safari505-imports.txt
+/tools/*
+!/tools/fix-forwarding-copies.py
+/patches-610/15-webcore-dragimage-gate-lp-simplified-displaystring.patch
